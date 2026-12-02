@@ -22,6 +22,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import TrimVideoModal, { isVideoTrimAvailable } from '../components/post/TrimVideoModal';
 import Header from '../components/Header';
 import MentionTextInput from '../components/social/MentionTextInput';
 import StateSelect from '../components/auth/StateSelect';
@@ -169,7 +170,9 @@ function UploadBanner({ visible, phase, retryAttempt, onRetry }) {
 
 // Full-frame preview of the picked video — autoplays muted on loop so the
 // user can review their shot before posting, with a tap-to-pause toggle.
-function VideoPreviewPlayer({ uri, onChangeMedia }) {
+// `onTrim` (only passed when this build can trim) adds a Trim Video button
+// beside Change; `suspended` pauses it while the trim editor is open.
+function VideoPreviewPlayer({ uri, onChangeMedia, onTrim, suspended = false }) {
   const [playing, setPlaying] = useState(true);
   const player = useVideoPlayer(uri, (p) => {
     p.muted = true;
@@ -177,12 +180,12 @@ function VideoPreviewPlayer({ uri, onChangeMedia }) {
   });
 
   useEffect(() => {
-    if (playing) {
+    if (playing && !suspended) {
       player.play();
     } else {
       player.pause();
     }
-  }, [playing, player]);
+  }, [playing, suspended, player]);
 
   return (
     <TouchableOpacity
@@ -205,13 +208,25 @@ function VideoPreviewPlayer({ uri, onChangeMedia }) {
       <View style={styles.mutedBadge}>
         <Ionicons name="volume-mute" size={12} color={colors.white} />
       </View>
-      <TouchableOpacity
-        onPress={onChangeMedia}
-        style={styles.changeMediaButton}
-        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-      >
-        <Text style={styles.changeMediaButtonText}>Change</Text>
-      </TouchableOpacity>
+      <View style={styles.mediaButtonRow}>
+        {onTrim && (
+          <TouchableOpacity
+            onPress={onTrim}
+            style={[styles.changeMediaButton, styles.mediaRowButton, styles.trimButton]}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons name="cut-outline" size={12} color={colors.white} />
+            <Text style={styles.changeMediaButtonText}>Trim Video</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          onPress={onChangeMedia}
+          style={[styles.changeMediaButton, styles.mediaRowButton]}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        >
+          <Text style={styles.changeMediaButtonText}>Change</Text>
+        </TouchableOpacity>
+      </View>
     </TouchableOpacity>
   );
 }
@@ -303,7 +318,11 @@ export default function PostScreen({ navigation }) {
   const [hole, setHole] = useState('');
   const [par, setPar] = useState('');
   const [caption, setCaption] = useState('');
-  const [media, setMedia] = useState(null); // { uri, type: 'photo' | 'video', width, height }
+  // { uri, type: 'photo' | 'video', width, height }. A trimmed video also
+  // has untrimmedUri (the picked file, never modified) and trim
+  // ({ start, end } seconds), so trimming again starts from the full clip.
+  const [media, setMedia] = useState(null);
+  const [trimVisible, setTrimVisible] = useState(false);
   const [posting, setPosting] = useState(false);
   // null | 'uploading' | 'processing' | 'success' | 'error' — drives the
   // UploadBanner below; null means it's hidden.
@@ -905,6 +924,18 @@ export default function PostScreen({ navigation }) {
     ? 300
     : 340;
 
+  // Trim editor result: a new trimmed file (the picked one is kept as
+  // untrimmedUri, never modified), or null to keep the whole video.
+  function handleTrimDone(result) {
+    setTrimVisible(false);
+    setMedia((prev) => {
+      if (!prev) return prev;
+      const untrimmedUri = prev.untrimmedUri ?? prev.uri;
+      if (!result) return { ...prev, uri: untrimmedUri, untrimmedUri: undefined, trim: undefined };
+      return { ...prev, uri: result.uri, untrimmedUri, trim: result.range };
+    });
+  }
+
   // Once media is picked, the preview box takes the media's own aspect ratio
   // instead of the fixed-height dashed box above — so a portrait video isn't
   // shown pillarboxed inside a wide black frame that looks like a crop. It
@@ -948,7 +979,13 @@ export default function PostScreen({ navigation }) {
         <View style={[styles.photoUpload, mediaBoxStyle, media && styles.photoUploadFilled]}>
           {media ? (
             media.type === 'video' ? (
-              <VideoPreviewPlayer uri={media.uri} onChangeMedia={handlePickMedia} />
+              <VideoPreviewPlayer
+                key={media.uri}
+                uri={media.uri}
+                onChangeMedia={handlePickMedia}
+                onTrim={isVideoTrimAvailable() ? () => setTrimVisible(true) : undefined}
+                suspended={trimVisible}
+              />
             ) : (
               <View style={styles.photoPreview}>
                 <Image
@@ -1309,6 +1346,16 @@ export default function PostScreen({ navigation }) {
           />
         </View>
       </Modal>
+
+      {media?.type === 'video' && isVideoTrimAvailable() && (
+        <TrimVideoModal
+          visible={trimVisible}
+          uri={media.untrimmedUri ?? media.uri}
+          initialRange={media.trim}
+          onCancel={() => setTrimVisible(false)}
+          onDone={handleTrimDone}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -1472,6 +1519,24 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderWidth: 0.5,
     borderColor: 'rgba(255,255,255,0.3)',
+  },
+  // Trim Video + Change, side by side in the preview's bottom-right corner.
+  mediaButtonRow: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  mediaRowButton: {
+    position: 'relative',
+    bottom: 0,
+    right: 0,
+  },
+  trimButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   changeMediaButtonText: {
     color: colors.white,
