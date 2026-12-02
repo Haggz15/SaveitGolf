@@ -99,7 +99,8 @@ export async function createPost({
     .from('posts')
     .insert({
       user_id: userId,
-      course_id: course?.id ?? null,
+      // Trimmed: a stray newline in an id keeps the post off its course page.
+      course_id: String(course?.id ?? '').trim() || null,
       course_name: course?.name ?? 'Unknown course',
       city: course?.city ?? null,
       // Saved as the 2-letter code so post data stays consistent.
@@ -504,7 +505,11 @@ export async function getCourseFeedPosts({
         q = q.eq('composite_name', compositeName);
       }
       if (subCourseName === UNGROUPED_SUB_COURSE) {
-        q = q.is('sub_course_name', null);
+        // A sub-course named after part of the standard 18 ("Old Course",
+        // "Pines") is the 18 too, same as a composite name — see
+        // CourseDetailScreen's gridPosts.
+        const aliases = MAIN_EIGHTEEN_NINE_NAMES.flatMap((a) => nineNameFilter('sub_course_name', a));
+        q = q.or(['sub_course_name.is.null', ...aliases].join(','));
       } else if (subCourseName) {
         q = q.eq('sub_course_name', subCourseName);
       }

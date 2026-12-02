@@ -483,7 +483,8 @@ export default function CourseDetailScreen({ route, navigation }) {
     const seen = new Set();
     const ordered = [];
     coursePosts.forEach((p) => {
-      if (p.subCourseName && !seen.has(p.subCourseName)) {
+      // Main-18 names ("Old Course", "Pines") aren't separate courses.
+      if (p.subCourseName && !isMainEighteenAlias(p.subCourseName) && !seen.has(p.subCourseName)) {
         seen.add(p.subCourseName);
         ordered.push(p.subCourseName);
       }
@@ -511,7 +512,8 @@ export default function CourseDetailScreen({ route, navigation }) {
   // "Falls 9" lands in the Falls nine and "Old Course 9" in the 18.
   const nineTag = (p) => {
     if (isMainEighteenAlias(p.compositeName)) return '';
-    const tag = ninesFromApi ? p.compositeName || p.subCourseName : p.compositeName;
+    const subCourse = isMainEighteenAlias(p.subCourseName) ? null : p.subCourseName;
+    const tag = ninesFromApi ? p.compositeName || subCourse : p.compositeName;
     const key = tag ? normalizeNineName(tag) : '';
     return mainEighteen.includes(key) || isMainEighteenAlias(key) ? '' : key;
   };
@@ -531,13 +533,23 @@ export default function CourseDetailScreen({ route, navigation }) {
     return [...options, ...tagged];
   }, [clubNines, coursePosts, ninesFromApi, courseName]);
 
-  // Posts tagged with a main-18 name sit in the standard 18's grid, which
-  // takes the name "Old Course" when a post uses it. gridPosts clears those
-  // tags for the layouts below that group by compositeName.
-  const eighteenName = coursePosts.map((p) => eighteenLabelFor(p.compositeName)).find(Boolean);
+  // Posts tagged with a main-18 name — as a composite nine or a sub-course,
+  // e.g. Scranton posts with sub-course "Old Course", "Pines" or "Willows" —
+  // sit in the standard 18's grid at their own hole number, which takes the
+  // name "Old Course" when a post uses it. gridPosts clears those tags for
+  // the layouts below that group by compositeName/subCourseName, and the
+  // hole feed (getCourseFeedPosts' UNGROUPED_* filters) matches them too.
+  const eighteenName = coursePosts
+    .map((p) => eighteenLabelFor(p.compositeName) || eighteenLabelFor(p.subCourseName))
+    .find(Boolean);
   const eighteenLabel = eighteenName ? `${eighteenName} (18 Holes)` : '18 Holes';
   const gridPosts = useMemo(
-    () => coursePosts.map((p) => (isMainEighteenAlias(p.compositeName) ? { ...p, compositeName: null } : p)),
+    () =>
+      coursePosts.map((p) => ({
+        ...p,
+        compositeName: isMainEighteenAlias(p.compositeName) ? null : p.compositeName,
+        subCourseName: isMainEighteenAlias(p.subCourseName) ? null : p.subCourseName,
+      })),
     [coursePosts]
   );
 
@@ -842,7 +854,7 @@ export default function CourseDetailScreen({ route, navigation }) {
                         />
                       </View>
                     ))}
-                    {coursePosts.some((p) => !p.subCourseName) && (
+                    {gridPosts.some((p) => !p.subCourseName) && (
                       <View style={styles.subCourseSection}>
                         <Text style={styles.subCourseSectionHeader}>Other Courses</Text>
                         <HoleByHoleGrid
