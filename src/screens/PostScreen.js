@@ -285,7 +285,11 @@ export default function PostScreen({ navigation }) {
   const [manualCourseState, setManualCourseState] = useState('');
   const [manualCourseCity, setManualCourseCity] = useState('');
   const [frequentCourses, setFrequentCourses] = useState([]);
-  const [hasMultipleNines, setHasMultipleNines] = useState(false);
+  // "Tag a specific nine" / "Tag a specific course" checkboxes — always
+  // shown, unticked by default, so most posts are tagged to the full 18.
+  // Ticking one reveals its naming field; unticking clears it.
+  const [tagNine, setTagNine] = useState(false);
+  const [tagSubCourse, setTagSubCourse] = useState(false);
   const [compositeName, setCompositeName] = useState('');
   const [subCourseName, setSubCourseName] = useState('');
   // The selected course's named nines from golfcourseapi.com, for the
@@ -293,6 +297,9 @@ export default function PostScreen({ navigation }) {
   const [clubNines, setClubNines] = useState([]);
   const [selectedNines, setSelectedNines] = useState([]);
   const [ninePickerOpen, setNinePickerOpen] = useState(false);
+  // A ticked nine at a course the API lists no nines for: the poster types
+  // the nine's name (stored as composite_name) and picks a hole 1-9.
+  const hasMultipleNines = tagNine && clubNines.length === 0;
   const [hole, setHole] = useState('');
   const [par, setPar] = useState('');
   const [caption, setCaption] = useState('');
@@ -370,10 +377,7 @@ export default function PostScreen({ navigation }) {
         if (cancelled) return;
         const playable = nines.filter((nine) => !isRoutingOnlyName(nine.name));
         setClubNines(playable);
-        if (playable.length > 0) {
-          setHasMultipleNines(false);
-          setCompositeName('');
-        }
+        if (playable.length > 0) setCompositeName('');
       })
       .catch((err) => console.error('Failed to load club nines:', err));
     return () => {
@@ -383,7 +387,7 @@ export default function PostScreen({ navigation }) {
 
   // One nine is a 9-hole round, two make an 18 — a third pick replaces the
   // older of the two. Going down to one nine narrows the hole picker to 1-9,
-  // so a hole past 9 is cleared, same as handleToggleMultipleNines.
+  // so a hole past 9 is cleared, same as handleToggleTagNine.
   function handleToggleNine(name) {
     setSelectedNines((prev) => {
       const next = prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name].slice(-2);
@@ -533,16 +537,23 @@ export default function PostScreen({ navigation }) {
   // Toggling on narrows the hole picker from 1-18 down to 1-9 (see the Hole
   // label below) — if a hole beyond 9 was already picked it no longer fits
   // that range, so it's cleared rather than left silently invalid.
-  function handleToggleMultipleNines() {
-    setHasMultipleNines((prev) => {
-      const next = !prev;
-      if (!next) {
-        setCompositeName('');
-      } else if (hole && Number(hole) > 9) {
-        setHole('');
-      }
-      return next;
-    });
+  function handleToggleTagNine() {
+    const next = !tagNine;
+    setTagNine(next);
+    if (!next) {
+      setSelectedNines([]);
+      setNinePickerOpen(false);
+      setCompositeName('');
+    } else if (clubNines.length === 0 && hole && Number(hole) > 9) {
+      // Typing a nine's name narrows the hole picker to 1-9.
+      setHole('');
+    }
+  }
+
+  function handleToggleTagSubCourse() {
+    const next = !tagSubCourse;
+    setTagSubCourse(next);
+    if (!next) setSubCourseName('');
   }
 
   // Fix 1: every photo gets downsized/recompressed before it's used
@@ -813,7 +824,8 @@ export default function PostScreen({ navigation }) {
       );
 
       resetCourseFields();
-      setHasMultipleNines(false);
+      setTagNine(false);
+      setTagSubCourse(false);
       setCompositeName('');
       setSubCourseName('');
       setHole('');
@@ -1078,7 +1090,18 @@ export default function PostScreen({ navigation }) {
           </View>
         )}
 
-        {clubNines.length > 0 && (
+        <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagNine} activeOpacity={0.7}>
+          <Ionicons
+            name={tagNine ? 'checkbox' : 'square-outline'}
+            size={18}
+            color={tagNine ? colors.red : colors.muted}
+          />
+          <Text style={styles.compositeToggleText}>
+            Tag a specific nine <Text style={styles.tagNineOptional}>(optional)</Text>
+          </Text>
+        </TouchableOpacity>
+
+        {tagNine && clubNines.length > 0 && (
           <>
             <Text style={styles.label}>Which 9?</Text>
             <TouchableOpacity
@@ -1113,21 +1136,6 @@ export default function PostScreen({ navigation }) {
           </>
         )}
 
-        {hasCourseInput && clubNines.length === 0 && (
-          <TouchableOpacity
-            style={styles.compositeToggleRow}
-            onPress={handleToggleMultipleNines}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name={hasMultipleNines ? 'checkbox' : 'square-outline'}
-              size={18}
-              color={hasMultipleNines ? colors.red : colors.muted}
-            />
-            <Text style={styles.compositeToggleText}>This course has multiple nines</Text>
-          </TouchableOpacity>
-        )}
-
         {hasMultipleNines && (
           <>
             <Text style={styles.label}>Name of nine you played</Text>
@@ -1142,9 +1150,20 @@ export default function PostScreen({ navigation }) {
           </>
         )}
 
-        {hasCourseInput && (
+        <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagSubCourse} activeOpacity={0.7}>
+          <Ionicons
+            name={tagSubCourse ? 'checkbox' : 'square-outline'}
+            size={18}
+            color={tagSubCourse ? colors.red : colors.muted}
+          />
+          <Text style={styles.compositeToggleText}>
+            Tag a specific course <Text style={styles.tagNineOptional}>(optional)</Text>
+          </Text>
+        </TouchableOpacity>
+
+        {tagSubCourse && (
           <>
-            <Text style={styles.label}>Specific Course (optional)</Text>
+            <Text style={styles.label}>Specific Course</Text>
             <TextInput
               style={styles.input}
               value={subCourseName}
@@ -1600,6 +1619,10 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 14,
     flex: 1,
+  },
+  tagNineOptional: {
+    color: colors.muted,
+    fontWeight: '400',
   },
   compositeToggleRow: {
     flexDirection: 'row',
