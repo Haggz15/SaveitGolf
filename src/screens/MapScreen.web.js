@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Header from '../components/Header';
 import CourseSearchBar from '../components/map/CourseSearchBar';
 import FriendSearchBar from '../components/map/FriendSearchBar';
-import FilterPills from '../components/map/FilterPills';
+import NearMePill from '../components/map/NearMePill';
 import ZoomControls from '../components/map/ZoomControls';
 import CoursesPlayedBadge, { COURSES_PLAYED_BADGE_OFFSET } from '../components/map/CoursesPlayedBadge';
 import CoursePopupCard from '../components/map/CoursePopupCard';
@@ -195,7 +195,7 @@ export default function MapScreen({ navigation, route }) {
     locationDenied,
     selectedCourse,
     selectedDetail,
-    handleSelectCourse,
+    openCourseDetail,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,
@@ -347,6 +347,7 @@ export default function MapScreen({ navigation, route }) {
         results={searchResults}
         searching={searching}
         onSelectResult={handleSelectSearchResult}
+        onRequestCourse={handleRequestCourse}
         placeholder="Search for a course"
         onFocus={() => setCourseSearchFocused(true)}
         onBlur={() => setCourseSearchFocused(false)}
@@ -354,22 +355,6 @@ export default function MapScreen({ navigation, route }) {
       {!courseSearchFocused && (
         <FriendSearchBar currentUserId={user?.id} onSelectFriend={loadFriendCourses} />
       )}
-      {zoomLevel !== ZOOM_LEVEL.COUNTRY && (
-        <TouchableOpacity onPress={handleRequestCourse} style={styles.requestCourseButton}>
-          <Text style={styles.requestCourseIcon}>⛳</Text>
-          <Text style={styles.requestCourseText}>
-            Don't see your course?{' '}
-            <Text style={styles.requestCourseLink}>Email us to add it</Text>
-          </Text>
-        </TouchableOpacity>
-      )}
-      <FilterPills
-        value={filter}
-        onChange={(next) => (next === MAP_FILTERS.NEAR ? selectNearMe() : setFilter(next))}
-        nearMeCount={nearMeCount}
-        nearMeLoading={nearMeLoading}
-      />
-
       {friendFilter && (
         <View style={styles.friendBanner}>
           <Ionicons name="golf-outline" size={16} color={colors.white} />
@@ -478,7 +463,7 @@ export default function MapScreen({ navigation, route }) {
                     position={[course.lat, course.lng]}
                     icon={isHighlighted ? highlightedCourseIcon : isGreen ? greenCourseIcon : courseIcon}
                     zIndexOffset={isHighlighted ? 1000 : 0}
-                    eventHandlers={{ click: guard(() => handleSelectCourse(course)) }}
+                    eventHandlers={{ click: guard(() => openCourseDetail(course)) }}
                   />
                 </SilentMarkerBoundary>
               );
@@ -522,6 +507,16 @@ export default function MapScreen({ navigation, route }) {
             )}
           </MapContainer>
         </MapErrorBoundary>
+
+        {/* Tapping it again goes back to the default played-courses view. */}
+        {!courseSearchFocused && !searchQuery.trim() && (
+          <NearMePill
+            active={filter === MAP_FILTERS.NEAR}
+            onPress={() => (filter === MAP_FILTERS.NEAR ? setFilter(MAP_FILTERS.PLAYED) : selectNearMe())}
+            count={nearMeCount}
+            loading={nearMeLoading}
+          />
+        )}
 
         {showPlayedBadge && (
           <CoursesPlayedBadge
@@ -573,30 +568,6 @@ const styles = StyleSheet.create({
   },
   mapContainer: {
     flex: 1,
-  },
-  requestCourseButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    padding: 10,
-    marginTop: 8,
-    marginHorizontal: 16,
-    borderRadius: 8,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  requestCourseIcon: {
-    fontSize: 12,
-  },
-  requestCourseText: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 11,
-  },
-  requestCourseLink: {
-    color: colors.brightGreen,
-    textDecorationLine: 'underline',
   },
   friendBanner: {
     flexDirection: 'row',

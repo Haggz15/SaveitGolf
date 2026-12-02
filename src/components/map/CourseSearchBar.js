@@ -16,11 +16,16 @@ export default function CourseSearchBar({
   placeholder = 'Search courses, cities, states',
   onFocus,
   onBlur,
+  // Shown as a "Can't find your course?" row when a search comes back empty.
+  onRequestCourse,
+  // Over the map (MapScreen): the results push the overlay down instead of
+  // hanging outside it, where Android wouldn't deliver taps.
+  floating = false,
 }) {
   const showDropdown = query.trim().length > 0;
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, floating && styles.wrapperFloating]} pointerEvents="box-none">
       <View style={styles.searchRow}>
         <Ionicons name="search" size={18} color={colors.muted} style={styles.searchIcon} />
         <TextInput
@@ -47,16 +52,26 @@ export default function CourseSearchBar({
       </View>
 
       {showDropdown && (
-        <View style={styles.dropdown}>
+        <View style={[styles.dropdown, floating && styles.dropdownFloating]}>
           {searching ? (
             <View style={styles.statusRow}>
               <ActivityIndicator size="small" color={colors.red} />
               <Text style={styles.statusText}>Searching…</Text>
             </View>
           ) : results.length === 0 ? (
-            <View style={styles.statusRow}>
-              <Text style={styles.statusText}>No courses found</Text>
-            </View>
+            <>
+              <View style={styles.statusRow}>
+                <Text style={styles.statusText}>No courses found</Text>
+              </View>
+              {onRequestCourse && (
+                <TouchableOpacity style={styles.requestRow} onPress={onRequestCourse} activeOpacity={0.7}>
+                  <Ionicons name="mail-outline" size={16} color={colors.brightGreen} />
+                  <Text style={styles.requestText}>
+                    Can't find your course? <Text style={styles.requestLink}>Email us to add it</Text>
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </>
           ) : (
             <FlatList
               data={results}
@@ -89,20 +104,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
-    backgroundColor: colors.navy,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.navyBorder,
     zIndex: 1000,
   },
+  wrapperFloating: {
+    paddingTop: 0,
+    paddingBottom: 8,
+  },
+  // Semi-transparent so the map shows through behind the bar.
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.navyCard,
-    borderWidth: 1,
-    borderColor: colors.navyBorder,
+    backgroundColor: 'rgba(13,31,60,0.78)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.2)',
     borderRadius: 12,
     paddingHorizontal: 12,
     height: 44,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
   },
   searchIcon: {
     marginRight: 8,
@@ -130,8 +152,34 @@ const styles = StyleSheet.create({
     zIndex: 1001,
     elevation: 10,
   },
+  dropdownFloating: {
+    position: 'relative',
+    top: 0,
+    left: 0,
+    right: 0,
+    marginTop: 6,
+    backgroundColor: 'rgba(21,38,69,0.96)',
+  },
   resultsList: {
     maxHeight: 280,
+  },
+  requestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.navyBorder,
+  },
+  requestText: {
+    flex: 1,
+    color: colors.offWhite,
+    fontSize: 13,
+  },
+  requestLink: {
+    color: colors.brightGreen,
+    fontWeight: '600',
   },
   resultRow: {
     flexDirection: 'row',

@@ -57,14 +57,14 @@ export default function FriendSearchBar({ currentUserId, onSelectFriend, onActiv
   };
 
   return (
-    <View style={styles.wrapper}>
+    <View style={styles.wrapper} pointerEvents="box-none">
       <View style={styles.searchRow}>
         <Ionicons name="people" size={18} color={colors.muted} style={styles.searchIcon} />
         <TextInput
           style={styles.input}
           value={query}
           onChangeText={handleChangeQuery}
-          placeholder="Search a friend's courses..."
+          placeholder="Search friends"
           placeholderTextColor={colors.muted}
           autoCorrect={false}
           autoCapitalize="none"
@@ -122,20 +122,24 @@ export default function FriendSearchBar({ currentUserId, onSelectFriend, onActiv
 const styles = StyleSheet.create({
   wrapper: {
     paddingHorizontal: 16,
-    paddingBottom: 12,
-    backgroundColor: colors.navy,
+    paddingBottom: 8,
     zIndex: 500,
-    elevation: 5,
   },
+  // Semi-transparent so the map shows through behind the bar.
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.navyCard,
-    borderWidth: 1,
-    borderColor: colors.navyBorder,
+    backgroundColor: 'rgba(13,31,60,0.78)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.2)',
     borderRadius: 12,
     paddingHorizontal: 12,
     height: 44,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
   },
   searchIcon: {
     marginRight: 8,
@@ -152,7 +156,7 @@ const styles = StyleSheet.create({
   dropdown: {
     marginTop: 6,
     maxHeight: 260,
-    backgroundColor: colors.navyCard,
+    backgroundColor: 'rgba(21,38,69,0.96)',
     borderWidth: 1,
     borderColor: colors.navyBorder,
     borderRadius: 12,

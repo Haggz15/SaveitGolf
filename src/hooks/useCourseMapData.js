@@ -686,6 +686,23 @@ export function useCourseMapData({
     setSelectedDetail(null);
   }, []);
 
+  // Tapping a course marker, a course list row, a search result or a played
+  // course goes straight to its Course Detail page — no popup to tap through.
+  const openCourseDetail = useCallback(
+    (course) => {
+      if (!course || !navigation) return;
+      clearSelectedCourse();
+      setFeedCoursePopup(null);
+      navigation.navigate('CourseDetail', {
+        courseId: course.id,
+        courseName: course.name,
+        city: course.city,
+        state: course.state,
+      });
+    },
+    [navigation, clearSelectedCourse]
+  );
+
   // Viewing a friend's courses — driven either by the map's own Friend
   // Search input (handleSelectFriend, called directly) or by a route param
   // set from another screen's "View [friend]'s Courses on Map" button (the
@@ -803,17 +820,13 @@ export function useCourseMapData({
     (course) => {
       Keyboard.dismiss();
       clearSearch();
-      focusCourseWithCoordinates(course, `search-${course.id}-${Date.now()}`);
+      openCourseDetail(course);
     },
-    [clearSearch, focusCourseWithCoordinates]
+    [clearSearch, openCourseDetail]
   );
 
-  // Tapping a course in the "Played X courses" dropdown zooms the map to it
-  // and opens its popup, same as picking a search result.
-  const handleSelectPlayedCourse = useCallback(
-    (course) => focusCourseWithCoordinates(course, `played-${course.id}-${Date.now()}`),
-    [focusCourseWithCoordinates]
-  );
+  // Tapping a course in the "Played X courses" dropdown opens its page too.
+  const handleSelectPlayedCourse = openCourseDetail;
 
   const goToCourseDetail = useCallback(() => {
     if (!selectedCourse || !navigation) return;
@@ -905,6 +918,7 @@ export function useCourseMapData({
     selectedCourse,
     selectedDetail,
     handleSelectCourse,
+    openCourseDetail,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,

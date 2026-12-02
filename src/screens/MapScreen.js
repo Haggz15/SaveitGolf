@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Platform, TouchableOpacity, Switch, Linking, FlatList, LayoutAnimation } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
-import Header from '../components/Header';
 import CourseSearchBar from '../components/map/CourseSearchBar';
 import FriendSearchBar from '../components/map/FriendSearchBar';
-import FilterPills from '../components/map/FilterPills';
+import NearMePill from '../components/map/NearMePill';
 import StatePushPin from '../components/map/StatePushPin';
 import CoursePushPin from '../components/map/CoursePushPin';
 import ZoomControls from '../components/map/ZoomControls';
@@ -140,6 +140,11 @@ export default function MapScreen({ navigation, route }) {
   const [addCourseVisible, setAddCourseVisible] = useState(false);
   const [courseListHidden, setCourseListHidden] = useState(false);
   const [friendQueryActive, setFriendQueryActive] = useState(false);
+  // The search bars and banners float over the full-screen map; the map's
+  // own controls (Courses Near Me, Played badge, zoom, course list) sit just
+  // below them, so track how tall that overlay is.
+  const insets = useSafeAreaInsets();
+  const [overlayHeight, setOverlayHeight] = useState(insets.top + 112);
   const playedEmptyToastShownRef = useRef(false);
   const {
     region,
@@ -160,7 +165,7 @@ export default function MapScreen({ navigation, route }) {
     locationDenied,
     selectedCourse,
     selectedDetail,
-    handleSelectCourse,
+    openCourseDetail,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,
@@ -264,9 +269,10 @@ export default function MapScreen({ navigation, route }) {
     if (!friendFilter || friendFilter.loading || friendFilter.courses.length === 0) return;
     const coords = friendFilter.courses.map((c) => ({ latitude: c.lat, longitude: c.lng }));
     mapRef.current?.fitToCoordinates(coords, {
-      edgePadding: { top: 120, right: 60, bottom: 200, left: 60 },
+      edgePadding: { top: overlayHeight + 60, right: 60, bottom: 200, left: 60 },
       animated: true,
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [friendFilter]);
 
   const hasFitMyCoursesRef = useRef(false);
@@ -275,9 +281,10 @@ export default function MapScreen({ navigation, route }) {
     hasFitMyCoursesRef.current = true;
     const coords = myCoursesList.map((c) => ({ latitude: c.lat, longitude: c.lng }));
     mapRef.current?.fitToCoordinates(coords, {
-      edgePadding: { top: 120, right: 60, bottom: 200, left: 60 },
+      edgePadding: { top: overlayHeight + 60, right: 60, bottom: 200, left: 60 },
       animated: true,
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myCoursesLoading, myCoursesList]);
 
   // The only feedback for an empty My Courses list is this bottom toast,
@@ -312,10 +319,10 @@ export default function MapScreen({ navigation, route }) {
     );
   };
 
-  // The header collapses to just the active search bar while either search
+  // The overlay collapses to just the active search bar while either search
   // has text or a friend's courses are showing, giving the map more room;
-  // at rest it shows both bars, the request-a-course banner and the filter
-  // pills. Each state change that can flip it is wrapped so LayoutAnimation
+  // at rest it shows both bars, and the Courses Near Me pill floats over the
+  // map's top-left corner. Each state change that can flip it is wrapped so LayoutAnimation
   // is configured before the update, animating the collapse/expand.
   const courseQueryActive = searchQuery.length > 0;
   const headerCollapsed = courseQueryActive || friendQueryActive || !!friendFilter;
@@ -368,101 +375,19 @@ export default function MapScreen({ navigation, route }) {
     Linking.openURL(mailtoUrl);
   };
 
+  // Tapping Courses Near Me again goes back to the default played-courses view.
+  const handleNearMePress = () => {
+    if (filter === MAP_FILTERS.NEAR) {
+      setFilter(MAP_FILTERS.PLAYED);
+    } else {
+      setCourseListHidden(false);
+      selectNearMe();
+    }
+  };
+  const showNearMePill = !headerCollapsed && !courseSearchFocused && !pinDrop;
+
   return (
     <View style={styles.screen}>
-      <Header />
-      {/* Rendered immediately on mount — no zoom-level gating, no loading
-          state — so the search bar is never hidden behind the Level 1
-          full-US pin view (see Fix 1). Only hidden while the header is
-          collapsed around the friend search (see headerCollapsed). */}
-      {showCourseSearch && (
-        <CourseSearchBar
-          query={searchQuery}
-          onChangeQuery={handleCourseQueryChange}
-          onClear={handleClearCourseSearch}
-          results={searchResults}
-          searching={searching}
-          onSelectResult={handleSelectCourseResult}
-          placeholder="Search for a course"
-          onFocus={() => setCourseSearchFocused(true)}
-          onBlur={() => setCourseSearchFocused(false)}
-        />
-      )}
-      {showFriendSearch && (
-        <FriendSearchBar
-          currentUserId={user?.id}
-          onSelectFriend={handleSelectFriend}
-          onActiveChange={handleFriendQueryActiveChange}
-        />
-      )}
-      {!headerCollapsed && zoomLevel !== ZOOM_LEVEL.COUNTRY && (
-        <TouchableOpacity onPress={handleRequestCourse} style={styles.requestCourseButton}>
-          <Text style={styles.requestCourseIcon}>⛳</Text>
-          <Text style={styles.requestCourseText}>
-            Don't see your course?{' '}
-            <Text style={styles.requestCourseLink}>Email us to add it</Text>
-          </Text>
-        </TouchableOpacity>
-      )}
-      {!headerCollapsed && (
-        <FilterPills
-          value={filter}
-          onChange={(next) => {
-            if (next === MAP_FILTERS.NEAR) {
-              setCourseListHidden(false);
-              selectNearMe();
-            } else {
-              setFilter(next);
-            }
-          }}
-          nearMeCount={nearMeCount}
-          nearMeLoading={nearMeLoading}
-        />
-      )}
-
-      {friendFilter && (
-        <View style={styles.friendBanner}>
-          <Ionicons name="golf-outline" size={16} color={colors.white} />
-          <Text style={styles.friendBannerText} numberOfLines={1}>
-            {friendFilter.loading
-              ? `Loading ${friendFilter.displayName}'s courses…`
-              : friendFilter.courses.length > 0
-              ? `Viewing ${friendFilter.displayName}'s courses`
-              : `${friendFilter.displayName} hasn't added any courses yet`}
-          </Text>
-          <View style={styles.friendBannerToggle}>
-            <Text style={styles.friendBannerToggleLabel}>Courses Played</Text>
-            <Switch
-              value={showOwnCourses}
-              onValueChange={setShowOwnCourses}
-              trackColor={{ false: colors.navyBorder, true: colors.brightGreen }}
-              thumbColor={colors.white}
-            />
-          </View>
-          <TouchableOpacity onPress={handleClearFriendFilter} style={styles.friendBannerClear}>
-            <Text style={styles.friendBannerClearText}>Clear</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {pinDrop && <PinDropBanner pinDrop={pinDrop} onCancel={cancelPinDrop} onConfirm={confirmPinDrop} />}
-
-      {locationDenied && (
-        <MapWarningBanner icon="location-outline">
-          Location permission denied — tap a state to browse its courses.
-        </MapWarningBanner>
-      )}
-      {quotaExceeded && (
-        <MapWarningBanner icon="warning-outline">
-          Daily course search limit reached — showing previously found courses only.
-        </MapWarningBanner>
-      )}
-      {(apiKeyError || searchUnavailable) && (
-        <MapWarningBanner icon="alert-circle-outline">
-          Course search is temporarily unavailable — please try again later.
-        </MapWarningBanner>
-      )}
-
       <View style={styles.mapContainer}>
         <MapErrorBoundary>
           <MapView
@@ -496,7 +421,7 @@ export default function MapScreen({ navigation, route }) {
                 <CourseMarker
                   course={course}
                   highlighted={selectedCourse?.id === course.id}
-                  onPress={guard(handleSelectCourse)}
+                  onPress={guard(openCourseDetail)}
                 />
               </SilentMarkerBoundary>
             ))}
@@ -520,55 +445,67 @@ export default function MapScreen({ navigation, route }) {
           </MapView>
         </MapErrorBoundary>
 
-        {showCourseList && (
-          <View style={styles.courseListPanel}>
-            <View style={styles.courseListHeader}>
-              <Text style={styles.courseListTitle}>Courses</Text>
-              <TouchableOpacity
-                onPress={() => setCourseListHidden(true)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons name="close" size={16} color={colors.white} />
-              </TouchableOpacity>
-            </View>
-            <FlatList
-              data={markerCourses}
-              keyExtractor={(course) => `${course.id}-${course.isFriend ? 'friend' : 'mine'}`}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[
-                    styles.courseListItem,
-                    selectedCourse?.id === item.id && styles.courseListItemSelected,
-                  ]}
-                  onPress={guard(() => handleSelectCourse(item))}
-                  activeOpacity={0.6}
-                >
-                  <Text style={styles.courseListItemText} numberOfLines={2}>
-                    {item.name}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              ItemSeparatorComponent={() => <View style={styles.courseListDivider} />}
+        {/* Map controls, positioned just below the floating search overlay. */}
+        <View style={[styles.mapControls, { top: overlayHeight }]} pointerEvents="box-none">
+          {showNearMePill && (
+            <NearMePill
+              active={filter === MAP_FILTERS.NEAR}
+              onPress={guard(handleNearMePress)}
+              count={nearMeCount}
+              loading={nearMeLoading}
             />
-          </View>
-        )}
+          )}
 
-        {showPlayedBadge && (
-          <CoursesPlayedBadge
-            courses={playedBadgeCourses}
-            onSelectCourse={guard(handleSelectPlayedCourse)}
-            onAddCourse={friendFilter ? undefined : () => setAddCourseVisible(true)}
-            rightOffset={showCourseList ? COURSE_LIST_PANEL_WIDTH : 0}
+          {showCourseList && (
+            <View style={styles.courseListPanel}>
+              <View style={styles.courseListHeader}>
+                <Text style={styles.courseListTitle}>Courses</Text>
+                <TouchableOpacity
+                  onPress={() => setCourseListHidden(true)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close" size={16} color={colors.white} />
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                data={markerCourses}
+                keyExtractor={(course) => `${course.id}-${course.isFriend ? 'friend' : 'mine'}`}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={[
+                      styles.courseListItem,
+                      selectedCourse?.id === item.id && styles.courseListItemSelected,
+                    ]}
+                    onPress={guard(() => openCourseDetail(item))}
+                    activeOpacity={0.6}
+                  >
+                    <Text style={styles.courseListItemText} numberOfLines={2}>
+                      {item.name}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                ItemSeparatorComponent={() => <View style={styles.courseListDivider} />}
+              />
+            </View>
+          )}
+
+          {showPlayedBadge && (
+            <CoursesPlayedBadge
+              courses={playedBadgeCourses}
+              onSelectCourse={guard(handleSelectPlayedCourse)}
+              onAddCourse={friendFilter ? undefined : () => setAddCourseVisible(true)}
+              rightOffset={showCourseList ? COURSE_LIST_PANEL_WIDTH : 0}
+            />
+          )}
+          <ZoomControls
+            onZoomIn={guard(handleZoomIn)}
+            onZoomOut={guard(handleZoomOut)}
+            style={[
+              showPlayedBadge && { top: 12 + COURSES_PLAYED_BADGE_OFFSET },
+              showCourseList && { right: 16 + COURSE_LIST_PANEL_WIDTH },
+            ]}
           />
-        )}
-        <ZoomControls
-          onZoomIn={guard(handleZoomIn)}
-          onZoomOut={guard(handleZoomOut)}
-          style={[
-            showPlayedBadge && { top: 12 + COURSES_PLAYED_BADGE_OFFSET },
-            showCourseList && { right: 16 + COURSE_LIST_PANEL_WIDTH },
-          ]}
-        />
+        </View>
 
         {selectedCourse && (
           <CoursePopupCard
@@ -581,6 +518,81 @@ export default function MapScreen({ navigation, route }) {
 
         {feedCoursePopup && (
           <FeedCoursePopupCard course={feedCoursePopup} onViewHoles={goToCourseDetailFromFeedPopup} />
+        )}
+      </View>
+
+      {/* Search bars and banners float over the top of the map (no header
+          background), starting just below the status bar. Rendered on
+          mount with no zoom-level gating, so the search bar is never hidden
+          behind the full-US pin view (see Fix 1). */}
+      <View
+        style={[styles.overlay, { paddingTop: insets.top + 8 }]}
+        pointerEvents="box-none"
+        onLayout={(e) => setOverlayHeight(e.nativeEvent.layout.height)}
+      >
+        {showCourseSearch && (
+          <CourseSearchBar
+            floating
+            query={searchQuery}
+            onChangeQuery={handleCourseQueryChange}
+            onClear={handleClearCourseSearch}
+            results={searchResults}
+            searching={searching}
+            onSelectResult={handleSelectCourseResult}
+            onRequestCourse={handleRequestCourse}
+            placeholder="Search for a course"
+            onFocus={() => setCourseSearchFocused(true)}
+            onBlur={() => setCourseSearchFocused(false)}
+          />
+        )}
+        {showFriendSearch && (
+          <FriendSearchBar
+            currentUserId={user?.id}
+            onSelectFriend={handleSelectFriend}
+            onActiveChange={handleFriendQueryActiveChange}
+          />
+        )}
+        {friendFilter && (
+          <View style={styles.friendBanner}>
+            <Ionicons name="golf-outline" size={16} color={colors.white} />
+            <Text style={styles.friendBannerText} numberOfLines={1}>
+              {friendFilter.loading
+                ? `Loading ${friendFilter.displayName}'s courses…`
+                : friendFilter.courses.length > 0
+                ? `Viewing ${friendFilter.displayName}'s courses`
+                : `${friendFilter.displayName} hasn't added any courses yet`}
+            </Text>
+            <View style={styles.friendBannerToggle}>
+              <Text style={styles.friendBannerToggleLabel}>Courses Played</Text>
+              <Switch
+                value={showOwnCourses}
+                onValueChange={setShowOwnCourses}
+                trackColor={{ false: colors.navyBorder, true: colors.brightGreen }}
+                thumbColor={colors.white}
+              />
+            </View>
+            <TouchableOpacity onPress={handleClearFriendFilter} style={styles.friendBannerClear}>
+              <Text style={styles.friendBannerClearText}>Clear</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {pinDrop && <PinDropBanner pinDrop={pinDrop} onCancel={cancelPinDrop} onConfirm={confirmPinDrop} />}
+
+        {locationDenied && (
+          <MapWarningBanner icon="location-outline">
+            Location permission denied — tap a state to browse its courses.
+          </MapWarningBanner>
+        )}
+        {quotaExceeded && (
+          <MapWarningBanner icon="warning-outline">
+            Daily course search limit reached — showing previously found courses only.
+          </MapWarningBanner>
+        )}
+        {(apiKeyError || searchUnavailable) && (
+          <MapWarningBanner icon="alert-circle-outline">
+            Course search is temporarily unavailable — please try again later.
+          </MapWarningBanner>
         )}
       </View>
 
@@ -609,40 +621,32 @@ const styles = StyleSheet.create({
   mapContainer: {
     flex: 1,
   },
-  requestCourseButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    padding: 10,
-    marginTop: 8,
-    marginHorizontal: 16,
-    borderRadius: 8,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+  // Floats over the top of the full-screen map.
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1000,
+    elevation: 10,
   },
-  requestCourseIcon: {
-    fontSize: 12,
-  },
-  requestCourseText: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 11,
-  },
-  requestCourseLink: {
-    color: colors.brightGreen,
-    textDecorationLine: 'underline',
+  // The map's own controls, laid out from just below the overlay.
+  mapControls: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   friendBanner: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     marginHorizontal: 16,
-    marginBottom: 12,
+    marginBottom: 8,
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
-    backgroundColor: colors.navyCard,
+    backgroundColor: 'rgba(13,31,60,0.85)',
     borderWidth: 1,
     borderColor: colors.red,
     gap: 8,
