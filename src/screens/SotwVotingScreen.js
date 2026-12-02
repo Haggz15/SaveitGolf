@@ -31,10 +31,10 @@ import {
 const UNIQUE_VIOLATION = '23505';
 
 function formatDeadline(deadline) {
-  // The deadline is midnight at the end of Sunday, so name the day before it.
-  const sunday = new Date(deadline.getTime() - 1);
-  const date = sunday.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return `Voting closes Sunday ${date} at midnight`;
+  // The deadline is midnight at the end of Friday, so name the day before it.
+  const friday = new Date(deadline.getTime() - 1);
+  const date = friday.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return `Voting closes Friday ${date} at midnight`;
 }
 
 function FinalistSlide({
@@ -260,7 +260,7 @@ export default function SotwVotingScreen({ navigation }) {
               ? 'Test week — voting is open until the test rows are deleted'
               : votingOpen
                 ? formatDeadline(getSotwVotingDeadline())
-                : 'Voting is closed — winner announced Monday'}
+                : 'Voting is closed — winner announced Saturday'}
           </Text>
         </View>
       </View>

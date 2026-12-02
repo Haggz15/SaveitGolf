@@ -973,27 +973,11 @@ alter table public.posts add column if not exists sub_course_name text;
 -- joined with " + " ("Blue + Ridge") for an 18. Null for a standard 18.
 alter table public.posts add column if not exists nine_name text;
 
--- App versions: the latest store build per platform, checked on launch by
--- services/appVersion.js. When the installed native version is older than
--- latest_version the app prompts the user to update and opens store_url.
--- Bump latest_version here (via the dashboard) after each App Store / Play
--- Store release goes live. JS-only fixes ship as OTA updates via
--- expo-updates instead and don't need a row change.
-create table if not exists public.app_versions (
-  platform text primary key check (platform in ('ios', 'android')),
-  latest_version text not null,
-  store_url text not null,
-  updated_at timestamptz not null default now()
-);
-
-alter table public.app_versions enable row level security;
-
-drop policy if exists "App versions are viewable by everyone" on public.app_versions;
-create policy "App versions are viewable by everyone"
-  on public.app_versions for select
-  using (true);
-
--- No insert/update/delete policy: edited only from the Supabase dashboard.
+-- App versions table removed (it was unused): the forced-update screen
+-- checks MINIMUM_SUPPORTED_VERSION in src/services/appVersion.js against the
+-- App Store lookup instead. Optional update notices go out as manual pushes
+-- (scripts/send-update-notification.js).
+drop table if exists public.app_versions;
 
 -- Expo push token for this user's most recent device (see
 -- src/services/pushNotifications.js). Set on launch once permission is
@@ -1227,7 +1211,7 @@ create policy "Signed-in users can add a custom course"
 -- Shot of the Week voting. Each Friday, calculate_shot_of_week() still pins
 -- the top post by likes+comments+shares as a provisional winner, and it now
 -- also picks five nominees (ranked by likes + comments*2 + saves*3) that
--- everyone can vote on. On Monday, calculate_sotw_winner_from_votes()
+-- everyone can vote on that Friday. At Saturday 00:00 UTC, calculate_sotw_winner_from_votes()
 -- replaces the provisional winner with whichever nominee got the most votes,
 -- or with the top nominee by engagement if nobody voted. week_start is the
 -- same key in all three tables: the UTC Friday the scoring window opened.
@@ -1340,7 +1324,7 @@ begin
   limit 1;
 
   -- Insert-only: if the job re-runs for a week that already has a winner,
-  -- leave it untouched. Monday's vote count is what replaces it.
+  -- leave it untouched. Saturday's vote count is what replaces it.
   if winner_post_id is not null then
     insert into public.shot_of_week (post_id, week_start)
     values (winner_post_id, winner_week_start)
@@ -1367,12 +1351,12 @@ alter table public.notifications add constraint notifications_type_check
 
 create extension if not exists pg_net;
 
--- Runs Monday at 09:00 UTC: counts the votes in sotw_votes for the most
+-- Runs Saturday at 00:00 UTC: counts the votes in sotw_votes for the most
 -- recent (non-test) week's nominees and makes the top-voted post that week's
 -- Shot of the Week, replacing the provisional Friday pick. Ties go to the
 -- nominee with more engagement. If nobody voted, the top nominee by
 -- engagement wins. The app pins the winner to the top of everyone's feed all
--- day Monday; its trophy badge stays on the profile grid permanently.
+-- Saturday and Sunday; its trophy badge stays on the profile grid permanently.
 --
 -- Then notifies the winner's creator once per week (re-runs don't repeat
 -- it): an in-app notification row, and an Expo push to profiles.push_token.
@@ -1458,11 +1442,11 @@ begin
     end if;
     perform cron.schedule(
       'sotw-winner-from-votes',
-      '0 9 * * 1',
+      '0 0 * * 6',
       $cron$select public.calculate_sotw_winner_from_votes();$cron$
     );
   else
-    raise notice 'pg_cron extension not installed -- enable it (Database > Extensions) then re-run this block to schedule the Monday Shot of the Week vote count.';
+    raise notice 'pg_cron extension not installed -- enable it (Database > Extensions) then re-run this block to schedule the Saturday Shot of the Week vote count.';
   end if;
 end $$;
 

@@ -578,12 +578,14 @@ function PostSlide({
 
 const COURSE_FEED_PAGE_SIZE = 10;
 
-// The winning post is decided server-side on Monday at 09:00 UTC (see
+// The winning post is decided server-side on Saturday at 00:00 UTC (see
 // calculate_sotw_winner_from_votes() in supabase/schema.sql) — this gates
-// when it's pinned to the top of the feed: all day Monday, local time. From
-// Tuesday the feed is back to normal; the trophy stays on the profile grid.
+// when it's pinned to the top of the feed: all Saturday and Sunday, local
+// time. From Monday the feed is back to normal; the trophy stays on the
+// profile grid.
 function isShotOfWeekTime() {
-  return new Date().getDay() === 1;
+  const day = new Date().getDay();
+  return day === 6 || day === 0;
 }
 
 export default function FeedScreen({ navigation, route }) {
@@ -613,7 +615,7 @@ export default function FeedScreen({ navigation, route }) {
   // finalist badge on feed posts (a finalist that has won gets no badge).
   const [sotwNomineeIds, setSotwNomineeIds] = useState(new Set());
   const [sotwWinnerIds, setSotwWinnerIds] = useState(new Set());
-  // The main feed's voting banner, shown Friday 12am – Sunday 11:59pm while
+  // The main feed's voting banner, shown Friday 12am – 11:59pm while
   // there are finalists to vote on: null (hidden) or { count, voted }.
   const [sotwVoteBanner, setSotwVoteBanner] = useState(null);
   // While voting is open: this week's finalists (pinned to the top of the
@@ -623,7 +625,7 @@ export default function FeedScreen({ navigation, route }) {
   const [sotwVotedPostId, setSotwVotedPostId] = useState(null);
   const [sotwChangingVote, setSotwChangingVote] = useState(false);
   const [sotwVotingPostId, setSotwVotingPostId] = useState(null);
-  // Whether it's voting week on the main feed (Friday 12am – Sunday 11:59pm,
+  // Whether it's voting day on the main feed (Friday 12am – 11:59pm,
   // or a test week). Kept separate from sotwFinalists so the previous winner
   // stays unpinned during voting even if the finalists are empty or failed
   // to load.
@@ -778,7 +780,7 @@ export default function FeedScreen({ navigation, route }) {
       return;
     }
     try {
-      // Fetched every day, not just Friday – Sunday, because a hand-inserted
+      // Fetched every day, not just Friday, because a hand-inserted
       // test week (sotw_nominees.is_test) opens voting any day. Outside the
       // window the nominee fetch is usually one query: getSotwNominees stops
       // once it sees the newest real week is already final.
@@ -858,7 +860,11 @@ export default function FeedScreen({ navigation, route }) {
     [user?.id, sotwVotingPostId, sotwVotedPostId, sotwChangingVote, posts, sotwFinalists]
   );
 
-  useEffect(() => {
+  // Finalist badges only show during the voting window (Friday 12am –
+  // 11:59pm local), so re-check on foreground and at every local midnight
+  // too — every feed mode, not just the main feed — to drop the badge at
+  // the end of Friday without the user doing anything.
+  const loadSotwBadges = useCallback(() => {
     Promise.all([getSotwNomineeIds(), getShotOfWeekPostIds()])
       .then(([nomineeIds, winnerIds]) => {
         setSotwNomineeIds(nomineeIds);
@@ -866,6 +872,27 @@ export default function FeedScreen({ navigation, route }) {
       })
       .catch((err) => console.error('Failed to load Shot of the Week finalists:', err));
   }, []);
+
+  useEffect(() => {
+    loadSotwBadges();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') loadSotwBadges();
+    });
+    let timer;
+    const scheduleNext = () => {
+      const nextMidnight = new Date();
+      nextMidnight.setHours(24, 0, 1, 0);
+      timer = setTimeout(() => {
+        loadSotwBadges();
+        scheduleNext();
+      }, nextMidnight.getTime() - Date.now());
+    };
+    scheduleNext();
+    return () => {
+      sub.remove();
+      clearTimeout(timer);
+    };
+  }, [loadSotwBadges]);
 
   // Cache-aware entry point for the main feed — skips the Supabase round trip
   // entirely when the last real fetch is still within CACHE_DURATION, unless
@@ -961,7 +988,7 @@ export default function FeedScreen({ navigation, route }) {
   );
 
   // Also re-check voting when the app returns to the foreground, so an app
-  // left open since before Friday 12am (or Monday 12am) switches between the
+  // left open since before Friday 12am (or Saturday 12am) switches between the
   // pinned finalists and the pinned winner without needing a tab switch.
   useEffect(() => {
     if (filter || profileFeedPosts) return undefined;
@@ -972,8 +999,8 @@ export default function FeedScreen({ navigation, route }) {
   }, [loadSotwVoteBanner, filter, profileFeedPosts]);
 
   // And at every local midnight while the app is open, so the voting banner
-  // and pinned finalists appear at Friday 12am and disappear at Monday 12am
-  // (the end of Sunday 11:59pm) without any user action.
+  // and pinned finalists appear at Friday 12am and give way to the pinned
+  // winner at Saturday 12am (and that at Monday 12am) without any user action.
   useEffect(() => {
     if (filter || profileFeedPosts) return undefined;
     let timer;
@@ -1408,7 +1435,7 @@ export default function FeedScreen({ navigation, route }) {
   // Filtered/profile-feed modes never set shotOfWeek, so this is a no-op
   // pass-through there.
   //
-  // During Shot of the Week voting (Friday 12am – Sunday 11:59pm) the
+  // During Shot of the Week voting (Friday 12am – 11:59pm) the
   // previous winner is never pinned. Until the user votes (or while they're
   // changing their vote), the five finalists take that spot instead:
   // most-liked first, then the normal feed with those posts removed. Once
@@ -1416,7 +1443,7 @@ export default function FeedScreen({ navigation, route }) {
   // feed, where finalists sit in their usual
   // place and the voting banner scrolls to them. A finalist that's also in
   // `posts` keeps its fresher in-feed copy (live counts, repost label). The
-  // winner is pinned all day Monday.
+  // winner is pinned all Saturday and Sunday.
   const displayedPosts = useMemo(() => {
     if (sotwVotingActive || sotwFinalists.length) {
       if ((sotwVotedPostId && !sotwChangingVote) || !sotwFinalists.length) return posts;
@@ -1449,7 +1476,7 @@ export default function FeedScreen({ navigation, route }) {
   // Re-pins all five finalists to the top with Vote buttons and keeps the
   // tapped post on screen. The saved vote stays until a new one is cast
   // (castSotwVote upserts), so backing out of a change loses nothing.
-  // Unlimited changes until the Sunday 11:59pm deadline.
+  // Unlimited changes until the Friday 11:59pm deadline.
   const startSotwVoteChange = useCallback(
     (focusPostId) => {
       if (!sotwFinalists.length) return false;
