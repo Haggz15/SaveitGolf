@@ -1,22 +1,25 @@
 import { Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { APP_STORE_URL } from '../services/appVersion';
 import colors from '../theme/colors';
 
-// One-time "Update Available" message (see useOneTimeUpdatePrompt). It's
-// optional: "Not Now" or the Android back button dismisses it, and either
-// button closes it for good for this App Store version.
-export default function UpdatePromptModal({ storeUrl, onDismiss }) {
+// One-time "Update Available" message, shown while the installed version is
+// below MINIMUM_SUPPORTED_VERSION (see useRequiredUpdate). "Not Now" or the
+// Android back button closes it, and it won't come back for that minimum.
+// It also closes itself if the user updates and returns to the app.
+export default function UpdatePromptModal({ visible, onDismiss }) {
   const openStore = () => {
     onDismiss();
-    Linking.openURL(storeUrl).catch((err) => console.log('Open App Store error:', err));
+    Linking.openURL(APP_STORE_URL).catch((err) => console.log('Open App Store error:', err));
   };
 
   return (
-    <Modal visible={!!storeUrl} transparent animationType="fade" onRequestClose={onDismiss}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>Update Available 🏌️</Text>
           <Text style={styles.message}>
-            A new update for SaveitGolf is available! Head to the App Store to get the latest version.
+            A new version of SaveitGolf is available. Update from the App Store to get the latest features and
+            fixes.
           </Text>
           <TouchableOpacity style={styles.button} onPress={openStore} activeOpacity={0.8}>
             <Text style={styles.buttonText}>Update Now</Text>

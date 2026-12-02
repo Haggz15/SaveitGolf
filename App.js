@@ -14,17 +14,18 @@ import RootNavigator from './src/navigation/RootNavigator';
 import { AuthProvider } from './src/context/AuthContext';
 import { NotificationsProvider } from './src/context/NotificationsContext';
 import ErrorBoundary from './src/components/ErrorBoundary';
-import UpdatePromptModal from './src/components/UpdatePromptModal';
 import CompleteProfilePrompt from './src/components/CompleteProfilePrompt';
-import { useOneTimeUpdatePrompt } from './src/hooks/useOneTimeUpdatePrompt';
+import UpdatePromptModal from './src/components/UpdatePromptModal';
+import { useRequiredUpdate } from './src/hooks/useRequiredUpdate';
 import colors from './src/theme/colors';
 import { version as appVersion } from './package.json';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function App() {
-  // Shown once per App Store release, never again after closing/reopening.
-  const { update: appStoreUpdate, dismiss: dismissUpdatePrompt } = useOneTimeUpdatePrompt();
+  // One-time, closable prompt while the installed version is below
+  // MINIMUM_SUPPORTED_VERSION (src/services/appVersion.js).
+  const { visible: updatePromptVisible, dismiss: dismissUpdatePrompt } = useRequiredUpdate();
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -70,10 +71,10 @@ export default function App() {
               <RootNavigator />
             </NotificationsProvider>
             {/* One-time, for accounts missing a name/username from the old
-                skippable signup. Waits until the update prompt is closed. */}
-            <CompleteProfilePrompt blocked={!!appStoreUpdate} />
+                skippable signup. Held back while the update prompt is up. */}
+            <CompleteProfilePrompt blocked={updatePromptVisible} />
           </AuthProvider>
-          <UpdatePromptModal storeUrl={appStoreUpdate?.storeUrl} onDismiss={dismissUpdatePrompt} />
+          <UpdatePromptModal visible={updatePromptVisible} onDismiss={dismissUpdatePrompt} />
         </View>
       </SafeAreaProvider>
     </ErrorBoundary>

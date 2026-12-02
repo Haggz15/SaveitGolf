@@ -19,13 +19,13 @@ const shownKey = (userId) => `completeProfilePromptShown:${userId}`;
 
 // One-time "Finish your profile" popup for accounts that got through signup
 // without a full name or username — the old onboarding screen had a Skip
-// button, so some profiles are missing one or both. Like the update prompt
-// (see useOneTimeUpdatePrompt), the "shown" flag is saved *before* it opens,
+// button, so some profiles are missing one or both. The "shown" flag is
+// saved *before* it opens,
 // so it never comes back whether the user saves, taps "Later" or force-quits.
 // After that, Profile's "Edit Name & Username" is where they can fill it in.
 //
-// `blocked` holds it back while another launch popup (the App Store update
-// prompt) is on screen, so the two never stack.
+// `blocked` holds it back while the update prompt is up, so the
+// two never stack.
 export default function CompleteProfilePrompt({ blocked = false }) {
   const { session, profile, passwordRecovery, updateProfile } = useAuth();
   const [visible, setVisible] = useState(false);
