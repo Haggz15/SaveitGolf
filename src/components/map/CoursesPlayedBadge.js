@@ -9,8 +9,9 @@ import colors from '../../theme/colors';
 // a dropdown listing those courses by name; tapping one closes the dropdown
 // and focuses that course on the map. Tapping anywhere else closes it.
 // `onAddCourse`, passed only on the user's own map (not a friend's), adds an
-// "Add Course" button under the list.
-export default function CoursesPlayedBadge({ courses, onSelectCourse, onAddCourse, rightOffset = 0 }) {
+// "Add Course" button under the list. `onDismiss` adds a small × that hides
+// the pill — the only thing that hides it (Courses Near Me doesn't).
+export default function CoursesPlayedBadge({ courses, onSelectCourse, onAddCourse, onDismiss, rightOffset = 0 }) {
   const [open, setOpen] = useState(false);
   const count = courses?.length ?? 0;
   if (!count) return null;
@@ -24,6 +25,19 @@ export default function CoursesPlayedBadge({ courses, onSelectCourse, onAddCours
           Played {count} {count === 1 ? 'course' : 'courses'}
         </Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={colors.white} style={styles.chevron} />
+        {onDismiss && (
+          <TouchableOpacity
+            onPress={() => {
+              setOpen(false);
+              onDismiss();
+            }}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+            style={styles.dismiss}
+            accessibilityLabel="Hide played courses"
+          >
+            <Ionicons name="close" size={14} color={colors.white} />
+          </TouchableOpacity>
+        )}
       </TouchableOpacity>
       {open && (
         <View style={[styles.dropdown, rightOffset ? { right: 16 + rightOffset } : null]}>
@@ -99,6 +113,13 @@ const styles = StyleSheet.create({
   },
   chevron: {
     marginLeft: 4,
+  },
+  dismiss: {
+    marginLeft: 6,
+    paddingLeft: 6,
+    borderLeftWidth: 0.5,
+    borderLeftColor: 'rgba(255,255,255,0.3)',
+    opacity: 0.8,
   },
   dropdown: {
     position: 'absolute',

@@ -176,6 +176,8 @@ export default function MapScreen({ navigation, route }) {
   const [emptyMyCoursesToast, setEmptyMyCoursesToast] = useState(null);
   const [courseSearchFocused, setCourseSearchFocused] = useState(false);
   const [addCourseVisible, setAddCourseVisible] = useState(false);
+  // Set only by the Played badge's own × — Courses Near Me never hides it.
+  const [playedBadgeDismissed, setPlayedBadgeDismissed] = useState(false);
   const playedEmptyToastShownRef = useRef(false);
   const {
     setRegion,
@@ -195,7 +197,8 @@ export default function MapScreen({ navigation, route }) {
     locationDenied,
     selectedCourse,
     selectedDetail,
-    openCourseDetail,
+    handleSelectCourse,
+    handleSelectPlayedCourse,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,
@@ -258,7 +261,8 @@ export default function MapScreen({ navigation, route }) {
   // entirely while the course search is focused or has a query, so it never
   // sits on top of the search results.
   const playedBadgeCourses = friendFilter ? (friendFilter.loading ? [] : friendFilter.courses) : myCoursesList;
-  const showPlayedBadge = playedBadgeCourses.length > 0 && !courseSearchFocused && !searchQuery.trim();
+  const showPlayedBadge =
+    playedBadgeCourses.length > 0 && !playedBadgeDismissed && !courseSearchFocused && !searchQuery.trim();
 
   // The Map tab stays mounted across tab switches, so a course added on the
   // Profile tab wouldn't otherwise show up here until the app reloads.
@@ -268,6 +272,7 @@ export default function MapScreen({ navigation, route }) {
     useCallback(() => {
       console.log('[MapScreen.web] screen focused — refreshing my_courses');
       refreshMyCourses();
+      setPlayedBadgeDismissed(false);
     }, [refreshMyCourses])
   );
 
@@ -463,7 +468,7 @@ export default function MapScreen({ navigation, route }) {
                     position={[course.lat, course.lng]}
                     icon={isHighlighted ? highlightedCourseIcon : isGreen ? greenCourseIcon : courseIcon}
                     zIndexOffset={isHighlighted ? 1000 : 0}
-                    eventHandlers={{ click: guard(() => openCourseDetail(course)) }}
+                    eventHandlers={{ click: guard(() => handleSelectCourse(course)) }}
                   />
                 </SilentMarkerBoundary>
               );
@@ -521,7 +526,9 @@ export default function MapScreen({ navigation, route }) {
         {showPlayedBadge && (
           <CoursesPlayedBadge
             courses={playedBadgeCourses}
+            onSelectCourse={guard(handleSelectPlayedCourse)}
             onAddCourse={friendFilter ? undefined : () => setAddCourseVisible(true)}
+            onDismiss={() => setPlayedBadgeDismissed(true)}
           />
         )}
         <ZoomControls

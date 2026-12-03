@@ -11,6 +11,7 @@ import { getFriendMyCourses } from '../services/friendMap';
 import { getAllCoursesInState } from '../services/stateCourses';
 import { courseHasValidCoordinates } from '../utils/mapCoords';
 import { haversineMiles } from '../utils/distance';
+import { isCustomCourseId } from '../services/customCourses';
 import { getStateZoomCenter, zoomLevelToDelta, STATE_ZOOM_LEVEL } from '../utils/stateZoomCenters';
 
 // Zoomed-out default view — the whole contiguous US, so the map opens on the
@@ -106,6 +107,64 @@ function nearestStates(point, count) {
 // selection, search, and the played-courses filter). Both MapScreen.js
 // (react-native-maps) and MapScreen.web.js (react-leaflet) drive this same
 // hook and only differ in how they render the map surface and markers.
+const normName = (value) => (value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const courseKey = (c) => `${normName(c.name)}|${normName(c.city)}`;
+
+// Best-guess position for a search result: its own coordinates when the API
+// gave some, otherwise its state's center. Null when neither is known.
+function approxCoords(course) {
+  if (courseHasValidCoordinates(course)) return { lat: course.lat, lng: course.lng };
+  // stateCenters only covers US states; an Australian "WA" isn't Washington.
+  const country = (course.country ?? '').toLowerCase();
+  const inUS = !country || country === 'usa' || country === 'us' || country.includes('united states');
+  const center = inUS && course.state ? stateCenters[course.state.toUpperCase()] : null;
+  return center ? { lat: center.lat, lng: center.lng } : null;
+}
+
+// Orders course search results: courses the user has played first (any
+// played course whose name contains the query is added even if the API
+// didn't return it), then the rest nearest-first from the user's location.
+// Courses with no known location go last. Without a location fix the API's
+// order is kept after the played courses.
+export function rankSearchResults(results, query, playedCourses = [], origin = null) {
+  const q = normName(query);
+  const playedIds = new Set(playedCourses.map((c) => c.id).filter(Boolean));
+  const playedKeys = new Set(playedCourses.map(courseKey));
+  const isPlayed = (c) => (c.id && playedIds.has(c.id)) || playedKeys.has(courseKey(c));
+
+  const played = [];
+  const seen = new Set();
+  for (const c of results) {
+    if (isPlayed(c)) {
+      played.push({ ...c, played: true });
+      seen.add(c.id ?? courseKey(c));
+      seen.add(courseKey(c));
+    }
+  }
+  if (q) {
+    for (const c of playedCourses) {
+      if (!normName(c.name).includes(q)) continue;
+      if (seen.has(c.id) || seen.has(courseKey(c))) continue;
+      played.push({ ...c, played: true });
+      seen.add(c.id ?? courseKey(c));
+      seen.add(courseKey(c));
+    }
+  }
+
+  const distance = (c) => {
+    if (!origin) return 0;
+    const at = approxCoords(c);
+    return at ? haversineMiles(origin.latitude, origin.longitude, at.lat, at.lng) : Infinity;
+  };
+  const rest = results
+    .filter((c) => !isPlayed(c))
+    .map((c, index) => ({ c, index, d: distance(c) }))
+    .sort((a, b) => a.d - b.d || a.index - b.index)
+    .map(({ c }) => c);
+
+  return [...played, ...rest];
+}
+
 export function useCourseMapData({
   navigation,
   routeFocusCourse,
@@ -369,9 +428,16 @@ export function useCourseMapData({
     // map slot as the feed course-tap popup — clear the latter so they never
     // stack on top of each other.
     setFeedCoursePopup(null);
-    getCourseById(course.id)
+    // Hand-added (custom_courses) and id-less courses have nothing to look
+    // up on golfcourseapi.com — skip straight to the post count below.
+    const tees = !course.id || isCustomCourseId(course.id) ? Promise.resolve(null) : getCourseById(course.id);
+    tees
       .then((detail) => {
         if (requestId !== courseDetailRequestIdRef.current) return;
+        if (!detail) {
+          setSelectedDetail((prev) => ({ ...prev, loading: false }));
+          return;
+        }
         const primaryTee = detail.tees?.male?.[0] ?? detail.tees?.female?.[0] ?? null;
         setSelectedDetail((prev) => ({
           ...prev,
@@ -686,23 +752,6 @@ export function useCourseMapData({
     setSelectedDetail(null);
   }, []);
 
-  // Tapping a course marker, a course list row, a search result or a played
-  // course goes straight to its Course Detail page — no popup to tap through.
-  const openCourseDetail = useCallback(
-    (course) => {
-      if (!course || !navigation) return;
-      clearSelectedCourse();
-      setFeedCoursePopup(null);
-      navigation.navigate('CourseDetail', {
-        courseId: course.id,
-        courseName: course.name,
-        city: course.city,
-        state: course.state,
-      });
-    },
-    [navigation, clearSelectedCourse]
-  );
-
   // Viewing a friend's courses — driven either by the map's own Friend
   // Search input (handleSelectFriend, called directly) or by a route param
   // set from another screen's "View [friend]'s Courses on Map" button (the
@@ -766,8 +815,17 @@ export function useCourseMapData({
     return [...own, ...friends];
   }, [friendFilter, showOwnCourses, visibleCourses]);
 
+  // Kept in refs so the debounced search below reads the latest values
+  // without re-creating handleSearchQueryChange on every location/list change.
+  const myCoursesRef = useRef(myCoursesList);
+  myCoursesRef.current = myCoursesList;
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
+
   // Searches by course name only — the text the user typed is sent straight
-  // through as golfcourseapi.com's search_query, unscoped to any state.
+  // through as golfcourseapi.com's search_query, unscoped to any state. The
+  // results are then ranked (see rankSearchResults): courses the user has
+  // played first, then everything else nearest-first.
   const handleSearchQueryChange = useCallback((text) => {
     setSearchQuery(text);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -785,7 +843,9 @@ export function useCourseMapData({
       try {
         const results = await searchCourses(trimmed);
         if (requestId === searchRequestIdRef.current) {
-          setSearchResults(dedupeCourseResults(results));
+          setSearchResults(
+            rankSearchResults(dedupeCourseResults(results), trimmed, myCoursesRef.current, userLocationRef.current)
+          );
           setQuotaExceeded(false);
           setApiKeyError(false);
           setSearchUnavailable(false);
@@ -816,17 +876,22 @@ export function useCourseMapData({
     setSearching(false);
   }, []);
 
-  const handleSelectSearchResult = useCallback(
+  // Search results, pins, the Near Me list and the Played dropdown are all
+  // pin-first: close the search, fly the map to the course and open its
+  // popup card (name, post count, "View Course"). Only a course name tapped
+  // inside a post goes straight to Course Detail.
+  const focusCourseOnMap = useCallback(
     (course) => {
+      if (!course) return;
       Keyboard.dismiss();
       clearSearch();
-      openCourseDetail(course);
+      focusCourseWithCoordinates(course, `course-${course.id ?? course.name}-${Date.now()}`);
     },
-    [clearSearch, openCourseDetail]
+    [clearSearch, focusCourseWithCoordinates]
   );
 
-  // Tapping a course in the "Played X courses" dropdown opens its page too.
-  const handleSelectPlayedCourse = openCourseDetail;
+  const handleSelectSearchResult = focusCourseOnMap;
+  const handleSelectPlayedCourse = focusCourseOnMap;
 
   const goToCourseDetail = useCallback(() => {
     if (!selectedCourse || !navigation) return;
@@ -918,7 +983,6 @@ export function useCourseMapData({
     selectedCourse,
     selectedDetail,
     handleSelectCourse,
-    openCourseDetail,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,
@@ -943,6 +1007,8 @@ export function useCourseMapData({
     clearSearch,
     handleSelectSearchResult,
     handleSelectPlayedCourse,
+    focusCourseOnMap,
+    handleSelectCourse,
     pinDrop,
     handlePinDropMapPress,
     cancelPinDrop,

@@ -139,6 +139,9 @@ export default function MapScreen({ navigation, route }) {
   const [courseSearchFocused, setCourseSearchFocused] = useState(false);
   const [addCourseVisible, setAddCourseVisible] = useState(false);
   const [courseListHidden, setCourseListHidden] = useState(false);
+  // Set only by the Played badge's own × — Courses Near Me never hides it.
+  // Cleared when the Map tab regains focus so it can't stay lost for good.
+  const [playedBadgeDismissed, setPlayedBadgeDismissed] = useState(false);
   const [friendQueryActive, setFriendQueryActive] = useState(false);
   // The search bars and banners float over the full-screen map; the map's
   // own controls (Courses Near Me, Played badge, zoom, course list) sit just
@@ -165,7 +168,6 @@ export default function MapScreen({ navigation, route }) {
     locationDenied,
     selectedCourse,
     selectedDetail,
-    openCourseDetail,
     clearSelectedCourse,
     goToCourseDetail,
     feedFocusPin,
@@ -189,6 +191,8 @@ export default function MapScreen({ navigation, route }) {
     clearSearch,
     handleSelectSearchResult,
     handleSelectPlayedCourse,
+    focusCourseOnMap,
+    handleSelectCourse,
     pinDrop,
     handlePinDropMapPress,
     cancelPinDrop,
@@ -225,11 +229,13 @@ export default function MapScreen({ navigation, route }) {
 
   // The "Played X courses" pill follows whoever's pins the map is showing —
   // a friend's courses while friendFilter is active (e.g. arriving from
-  // OtherUserProfileScreen's "View on Map"), otherwise the user's own. Hidden
-  // entirely while the course search is focused or has a query, so it never
+  // OtherUserProfileScreen's "View on Map"), otherwise the user's own. Stays
+  // up through Courses Near Me (whose list sits below it); hidden only by its
+  // own × or while the course search is focused or has a query, so it never
   // sits on top of the search results.
   const playedBadgeCourses = friendFilter ? (friendFilter.loading ? [] : friendFilter.courses) : myCoursesList;
-  const showPlayedBadge = playedBadgeCourses.length > 0 && !courseSearchFocused && !searchQuery.trim();
+  const showPlayedBadge =
+    playedBadgeCourses.length > 0 && !playedBadgeDismissed && !courseSearchFocused && !searchQuery.trim();
 
   // Right-side list of the courses currently pinned, shown in Courses Near
   // Me or friend-filter mode once markers have loaded. Dismissable via its
@@ -250,6 +256,7 @@ export default function MapScreen({ navigation, route }) {
     useCallback(() => {
       console.log('[MapScreen] screen focused — refreshing my_courses');
       refreshMyCourses();
+      setPlayedBadgeDismissed(false);
     }, [refreshMyCourses])
   );
 
@@ -421,7 +428,7 @@ export default function MapScreen({ navigation, route }) {
                 <CourseMarker
                   course={course}
                   highlighted={selectedCourse?.id === course.id}
-                  onPress={guard(openCourseDetail)}
+                  onPress={guard(handleSelectCourse)}
                 />
               </SilentMarkerBoundary>
             ))}
@@ -457,7 +464,12 @@ export default function MapScreen({ navigation, route }) {
           )}
 
           {showCourseList && (
-            <View style={styles.courseListPanel}>
+            <View
+              style={[
+                styles.courseListPanel,
+                showPlayedBadge && { top: 12 + COURSES_PLAYED_BADGE_OFFSET },
+              ]}
+            >
               <View style={styles.courseListHeader}>
                 <Text style={styles.courseListTitle}>Courses</Text>
                 <TouchableOpacity
@@ -476,7 +488,7 @@ export default function MapScreen({ navigation, route }) {
                       styles.courseListItem,
                       selectedCourse?.id === item.id && styles.courseListItemSelected,
                     ]}
-                    onPress={guard(() => openCourseDetail(item))}
+                    onPress={guard(() => focusCourseOnMap(item))}
                     activeOpacity={0.6}
                   >
                     <Text style={styles.courseListItemText} numberOfLines={2}>
@@ -494,7 +506,7 @@ export default function MapScreen({ navigation, route }) {
               courses={playedBadgeCourses}
               onSelectCourse={guard(handleSelectPlayedCourse)}
               onAddCourse={friendFilter ? undefined : () => setAddCourseVisible(true)}
-              rightOffset={showCourseList ? COURSE_LIST_PANEL_WIDTH : 0}
+              onDismiss={() => setPlayedBadgeDismissed(true)}
             />
           )}
           <ZoomControls

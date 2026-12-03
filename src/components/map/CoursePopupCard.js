@@ -49,7 +49,7 @@ export default function CoursePopupCard({ course, detail, onClose, onViewHoles }
       )}
 
       <TouchableOpacity style={styles.popupButton} onPress={onViewHoles}>
-        <Text style={styles.popupButtonText}>View Holes and Shots</Text>
+        <Text style={styles.popupButtonText}>View Course</Text>
         <Ionicons name="arrow-forward" size={16} color={colors.white} />
       </TouchableOpacity>
     </View>

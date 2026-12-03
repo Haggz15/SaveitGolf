@@ -24,6 +24,17 @@ export default function CourseSearchBar({
 }) {
   const showDropdown = query.trim().length > 0;
 
+  // Sits at the bottom of the dropdown (empty or not) so a course the API is
+  // missing can always be requested. Only exists while the dropdown is open.
+  const requestRow = onRequestCourse ? (
+    <TouchableOpacity style={styles.requestRow} onPress={onRequestCourse} activeOpacity={0.7}>
+      <Ionicons name="mail-outline" size={16} color={colors.brightGreen} />
+      <Text style={styles.requestText}>
+        Don't see your course? <Text style={styles.requestLink}>Email us to add it</Text>
+      </Text>
+    </TouchableOpacity>
+  ) : null;
+
   return (
     <View style={[styles.wrapper, floating && styles.wrapperFloating]} pointerEvents="box-none">
       <View style={styles.searchRow}>
@@ -63,35 +74,38 @@ export default function CourseSearchBar({
               <View style={styles.statusRow}>
                 <Text style={styles.statusText}>No courses found</Text>
               </View>
-              {onRequestCourse && (
-                <TouchableOpacity style={styles.requestRow} onPress={onRequestCourse} activeOpacity={0.7}>
-                  <Ionicons name="mail-outline" size={16} color={colors.brightGreen} />
-                  <Text style={styles.requestText}>
-                    Can't find your course? <Text style={styles.requestLink}>Email us to add it</Text>
-                  </Text>
-                </TouchableOpacity>
-              )}
+              {requestRow}
             </>
           ) : (
-            <FlatList
-              data={results}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-              style={styles.resultsList}
-              renderItem={({ item }) => (
-                <TouchableOpacity style={styles.resultRow} onPress={() => onSelectResult(item)}>
-                  <Ionicons name="flag-outline" size={16} color={colors.red} style={styles.resultIcon} />
-                  <View style={styles.resultTextWrap}>
-                    <Text style={styles.resultName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.resultLocation} numberOfLines={1}>
-                      {locationLabel(item)}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              )}
-            />
+            <>
+              <FlatList
+                data={results}
+                keyExtractor={(item, index) => item.id ?? `${item.name}-${index}`}
+                keyboardShouldPersistTaps="handled"
+                style={styles.resultsList}
+                renderItem={({ item }) => (
+                  <TouchableOpacity style={styles.resultRow} onPress={() => onSelectResult(item)}>
+                    <Ionicons name="flag-outline" size={16} color={colors.red} style={styles.resultIcon} />
+                    <View style={styles.resultTextWrap}>
+                      <View style={styles.resultNameRow}>
+                        <Text style={styles.resultName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        {item.played && (
+                          <View style={styles.playedTag}>
+                            <Text style={styles.playedTagText}>Played</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.resultLocation} numberOfLines={1}>
+                        {locationLabel(item)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+              />
+              {requestRow}
+            </>
           )}
         </View>
       )}
@@ -160,8 +174,9 @@ const styles = StyleSheet.create({
     marginTop: 6,
     backgroundColor: 'rgba(21,38,69,0.96)',
   },
+  // Leaves room inside the dropdown's 280 for the request row pinned below.
   resultsList: {
-    maxHeight: 280,
+    maxHeight: 232,
   },
   requestRow: {
     flexDirection: 'row',
@@ -196,7 +211,24 @@ const styles = StyleSheet.create({
   resultTextWrap: {
     flex: 1,
   },
+  resultNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  playedTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: colors.red,
+  },
+  playedTagText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '700',
+  },
   resultName: {
+    flexShrink: 1,
     color: colors.white,
     fontSize: 14,
     fontWeight: '600',
