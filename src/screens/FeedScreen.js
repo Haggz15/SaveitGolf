@@ -1214,18 +1214,17 @@ export default function FeedScreen({ navigation, route }) {
     });
   };
 
+  // A course name tapped inside a post is the one place that goes straight
+  // to Course Detail — everywhere on the map (search, pins, lists) is
+  // pin-first with a popup. The post's state badge still opens the map.
   const handleCoursePress = (post) => {
-    navigateToMap({
-      zoomToState: {
-        postId: post.id ?? null,
-        courseId: post.courseId ?? null,
-        courseName: post.course,
-        city: post.city ?? null,
-        state: post.state ?? null,
-        lat: post.lat ?? null,
-        lng: post.lng ?? null,
-      },
-      zoomToStateAt: Date.now(),
+    navigation.navigate('CourseDetail', {
+      courseId: post.courseId ?? null,
+      courseName: post.course,
+      city: post.city ?? null,
+      state: post.state ?? null,
+      lat: post.lat ?? null,
+      lng: post.lng ?? null,
     });
   };
 
