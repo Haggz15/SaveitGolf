@@ -31,6 +31,7 @@ import { useAuth } from '../context/AuthContext';
 import { createPost, getUserPosts } from '../services/posts';
 import {
   dedupeCourseResults,
+  getClubCourses,
   getClubNines,
   getCourseById,
   isRoutingOnlyName,
@@ -235,6 +236,13 @@ const SEARCH_DEBOUNCE_MS = 400;
 const MAX_VIDEO_DURATION_SECONDS = 30;
 const LARGE_VIDEO_WARNING_BYTES = 50 * 1024 * 1024;
 
+// The Par field as posts.par: a positive whole number, or null when it's
+// empty (par is optional) or somehow not a number — never NaN or 0.
+function parseParInput(text) {
+  const value = Number.parseInt(String(text ?? '').trim(), 10);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
 function getImageSize(uri) {
   return new Promise((resolve) => {
     Image.getSize(uri, (width, height) => resolve({ width, height }), () => resolve(null));
@@ -300,23 +308,31 @@ export default function PostScreen({ navigation }) {
   const [manualCourseState, setManualCourseState] = useState('');
   const [manualCourseCity, setManualCourseCity] = useState('');
   const [frequentCourses, setFrequentCourses] = useState([]);
-  // "Tag a specific nine" / "Tag a specific course" checkboxes — always
-  // shown, unticked by default, so most posts are tagged to the full 18.
-  // Ticking one reveals its naming field; unticking clears it.
+  // "Tag a specific nine" / "Tag a specific course" checkboxes, below Par —
+  // each shown only when it applies to the selected club (see clubNines and
+  // clubCourses), unticked by default, so most posts are tagged to the full
+  // 18. Ticking one reveals its field; unticking clears it.
   const [tagNine, setTagNine] = useState(false);
   const [tagSubCourse, setTagSubCourse] = useState(false);
-  const [compositeName, setCompositeName] = useState('');
   const [subCourseName, setSubCourseName] = useState('');
   // The selected course's named nines from golfcourseapi.com, for the
-  // "Which 9?" picker — empty for a standard 18 (no picker shown).
+  // "Which 9?" picker — empty for a standard 18 (no checkbox shown).
   const [clubNines, setClubNines] = useState([]);
   const [selectedNines, setSelectedNines] = useState([]);
   const [ninePickerOpen, setNinePickerOpen] = useState(false);
-  // A ticked nine at a course the API lists no nines for: the poster types
-  // the nine's name (stored as composite_name) and picks a hole 1-9.
-  const hasMultipleNines = tagNine && clubNines.length === 0;
+  // The club's separate courses (see getClubCourses) — two or more, or empty
+  // for a single-course club (no "Tag a specific course" checkbox).
+  const [clubCourses, setClubCourses] = useState([]);
+  // The selected course's 18 holes from its first tee ({ par, yardage }),
+  // for prefilling Par once a hole is picked. Null when the API has none.
+  const [courseHoles, setCourseHoles] = useState(null);
   const [hole, setHole] = useState('');
+  // Par is optional everywhere: prefilled from the API when it knows the
+  // hole, otherwise left empty, and a post saves with par null.
   const [par, setPar] = useState('');
+  // The last par this screen prefilled — a value the poster typed themselves
+  // (anything else) is never overwritten by a later prefill.
+  const autoParRef = useRef('');
   const [caption, setCaption] = useState('');
   // { uri, type: 'photo' | 'video', width, height }. A trimmed video also
   // has untrimmedUri (the picked file, never modified) and trim
@@ -378,27 +394,43 @@ export default function PostScreen({ navigation }) {
     };
   }, [user?.id]);
 
-  // A club built from named nines (see getClubNines) gets the "Which 9?"
-  // picker. Routing-only nines (Scranton's Pines and Willows, see
-  // isRoutingOnlyName) are its standard 18, so only real extra nines like
-  // Falls are offered — picking none means the main 18. Since the API
-  // knows the nines, the hand-typed "multiple nines" toggle is dropped.
+  // A club built from named nines (see getClubNines) gets "Tag a specific
+  // nine" and its "Which 9?" picker. getClubNines only returns nines for a
+  // club the API lists as named-nine pairings, so any result means the club
+  // has more than one named nine — even Scranton, where Pines and Willows
+  // are its standard 18 (filtered out, see isRoutingOnlyName) and only Falls
+  // is offered; picking none means the main 18. A club with separate
+  // courses (see getClubCourses) gets "Tag a specific course". A course
+  // switch clears both, ticked or not, so a hidden checkbox never tags a post.
   useEffect(() => {
     setClubNines([]);
     setSelectedNines([]);
     setNinePickerOpen(false);
+    setClubCourses([]);
+    setCourseHoles(null);
+    setTagNine(false);
+    setTagSubCourse(false);
+    setSubCourseName('');
     const id = selectedCourse?.id;
     if (!id || isCustomCourseId(id)) return;
     let cancelled = false;
     getCourseById(id)
-      .then(getClubNines)
-      .then((nines) => {
+      .then((detail) => {
         if (cancelled) return;
-        const playable = nines.filter((nine) => !isRoutingOnlyName(nine.name));
-        setClubNines(playable);
-        if (playable.length > 0) setCompositeName('');
+        const tee = detail?.tees?.male?.[0] ?? detail?.tees?.female?.[0];
+        setCourseHoles(Array.isArray(tee?.holes) && tee.holes.length > 0 ? tee.holes : null);
+        getClubNines(detail)
+          .then((nines) => {
+            if (!cancelled) setClubNines(nines.filter((nine) => !isRoutingOnlyName(nine.name)));
+          })
+          .catch((err) => console.error('Failed to load club nines:', err));
+        getClubCourses(detail)
+          .then((courses) => {
+            if (!cancelled) setClubCourses(courses);
+          })
+          .catch((err) => console.error('Failed to load club courses:', err));
       })
-      .catch((err) => console.error('Failed to load club nines:', err));
+      .catch((err) => console.error('Failed to load course details:', err));
     return () => {
       cancelled = true;
     };
@@ -406,7 +438,7 @@ export default function PostScreen({ navigation }) {
 
   // One nine is a 9-hole round, two make an 18 — a third pick replaces the
   // older of the two. Going down to one nine narrows the hole picker to 1-9,
-  // so a hole past 9 is cleared, same as handleToggleTagNine.
+  // so a hole past 9 is cleared.
   function handleToggleNine(name) {
     setSelectedNines((prev) => {
       const next = prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name].slice(-2);
@@ -422,7 +454,31 @@ export default function PostScreen({ navigation }) {
       .filter((nine) => selectedNines.includes(nine.name))
       .map((nine) => nine.name)
       .join(' + ') || null;
-  const playingOneNine = hasMultipleNines || selectedNines.length === 1;
+  const playingOneNine = selectedNines.length === 1;
+
+  // The picked hole's par from the API: a picked nine's own holes when one
+  // or two nines are tagged (two make an 18, front then back), otherwise the
+  // course's first tee. Null when the API doesn't know it — Par stays empty.
+  const pickedNines = clubNines.filter((nine) => selectedNines.includes(nine.name));
+  const holeNumber = hole ? Number(hole) : null;
+  let suggestedHole = null;
+  if (holeNumber && pickedNines.length > 0) {
+    const nine = pickedNines[holeNumber <= 9 ? 0 : 1];
+    suggestedHole = nine?.holes?.[(holeNumber - 1) % 9] ?? null;
+  } else if (holeNumber) {
+    suggestedHole = courseHoles?.[holeNumber - 1] ?? null;
+  }
+  const suggestedPar = Number.isInteger(suggestedHole?.par) && suggestedHole.par > 0 ? String(suggestedHole.par) : '';
+
+  // Fills Par with the suggestion whenever it changes, but only over an empty
+  // field or an earlier prefill — never over a par the poster typed.
+  useEffect(() => {
+    setPar((current) => {
+      if (current !== '' && current !== autoParRef.current) return current;
+      autoParRef.current = suggestedPar;
+      return suggestedPar;
+    });
+  }, [suggestedPar]);
 
   function handleSelectFrequentCourse(course) {
     setCourseQuery(course.name);
@@ -553,19 +609,13 @@ export default function PostScreen({ navigation }) {
 
   const hasCourseInput = manualCourseMode ? manualCourseName.trim().length > 0 : courseQuery.trim().length > 0;
 
-  // Toggling on narrows the hole picker from 1-18 down to 1-9 (see the Hole
-  // label below) — if a hole beyond 9 was already picked it no longer fits
-  // that range, so it's cleared rather than left silently invalid.
+  // Unticking drops any picked nines, so the hole picker goes back to 1-18.
   function handleToggleTagNine() {
     const next = !tagNine;
     setTagNine(next);
     if (!next) {
       setSelectedNines([]);
       setNinePickerOpen(false);
-      setCompositeName('');
-    } else if (clubNines.length === 0 && hole && Number(hole) > 9) {
-      // Typing a nine's name narrows the hole picker to 1-9.
-      setHole('');
     }
   }
 
@@ -818,17 +868,13 @@ export default function PostScreen({ navigation }) {
         userId: user.id,
         course,
         hole: hole ? Number(hole) : null,
-        par: par ? Number(par) : null,
+        par: parseParInput(par),
         caption: caption.trim(),
         mediaUri: media.uri,
         mediaType: media.type,
         // A single picked nine is also the post's composite name, so the
         // course page files it under that nine like a hand-typed one.
-        compositeName: hasMultipleNines
-          ? compositeName.trim() || null
-          : selectedNines.length === 1
-            ? selectedNines[0]
-            : null,
+        compositeName: selectedNines.length === 1 ? selectedNines[0] : null,
         subCourseName: subCourseName.trim() || null,
         nineName,
         onUploadRetry: setUploadRetryAttempt,
@@ -845,7 +891,6 @@ export default function PostScreen({ navigation }) {
       resetCourseFields();
       setTagNine(false);
       setTagSubCourse(false);
-      setCompositeName('');
       setSubCourseName('');
       setHole('');
       setPar('');
@@ -1127,16 +1172,50 @@ export default function PostScreen({ navigation }) {
           </View>
         )}
 
-        <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagNine} activeOpacity={0.7}>
-          <Ionicons
-            name={tagNine ? 'checkbox' : 'square-outline'}
-            size={18}
-            color={tagNine ? colors.red : colors.muted}
-          />
-          <Text style={styles.compositeToggleText}>
-            Tag a specific nine <Text style={styles.tagNineOptional}>(optional)</Text>
-          </Text>
-        </TouchableOpacity>
+        <Text style={styles.label}>{playingOneNine ? 'Hole (1–9)' : 'Hole'}</Text>
+        <View style={styles.holePickerGrid}>
+          {Array.from({ length: playingOneNine ? 9 : 18 }, (_, i) => i + 1).map((n) => {
+            const selected = hole === String(n);
+            return (
+              <TouchableOpacity
+                key={n}
+                style={[styles.holePickerCell, selected && styles.holePickerCellSelected]}
+                onPress={() => setHole(String(n))}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.holePickerCellText, selected && styles.holePickerCellTextSelected]}>
+                  {n}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={styles.label}>
+          Par <Text style={styles.tagNineOptional}>(optional)</Text>
+        </Text>
+        <TextInput
+          style={styles.input}
+          value={par}
+          onChangeText={(text) => setPar(text.replace(/[^0-9]/g, '').slice(0, 1))}
+          keyboardType="number-pad"
+          placeholder="#"
+          placeholderTextColor={colors.muted}
+          maxLength={1}
+        />
+
+        {clubNines.length > 0 && (
+          <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagNine} activeOpacity={0.7}>
+            <Ionicons
+              name={tagNine ? 'checkbox' : 'square-outline'}
+              size={18}
+              color={tagNine ? colors.red : colors.muted}
+            />
+            <Text style={styles.compositeToggleText}>
+              Tag a specific nine <Text style={styles.tagNineOptional}>(optional)</Text>
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {tagNine && clubNines.length > 0 && (
           <>
@@ -1173,73 +1252,32 @@ export default function PostScreen({ navigation }) {
           </>
         )}
 
-        {hasMultipleNines && (
-          <>
-            <Text style={styles.label}>Name of nine you played</Text>
-            <TextInput
-              style={styles.input}
-              value={compositeName}
-              onChangeText={setCompositeName}
-              placeholder="e.g. Blue, Ridge, Trail, North, South"
-              placeholderTextColor={colors.muted}
-              autoCorrect={false}
+        {clubCourses.length > 1 && (
+          <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagSubCourse} activeOpacity={0.7}>
+            <Ionicons
+              name={tagSubCourse ? 'checkbox' : 'square-outline'}
+              size={18}
+              color={tagSubCourse ? colors.red : colors.muted}
             />
-          </>
+            <Text style={styles.compositeToggleText}>
+              Tag a specific course <Text style={styles.tagNineOptional}>(optional)</Text>
+            </Text>
+          </TouchableOpacity>
         )}
 
-        <TouchableOpacity style={styles.compositeToggleRow} onPress={handleToggleTagSubCourse} activeOpacity={0.7}>
-          <Ionicons
-            name={tagSubCourse ? 'checkbox' : 'square-outline'}
-            size={18}
-            color={tagSubCourse ? colors.red : colors.muted}
-          />
-          <Text style={styles.compositeToggleText}>
-            Tag a specific course <Text style={styles.tagNineOptional}>(optional)</Text>
-          </Text>
-        </TouchableOpacity>
-
-        {tagSubCourse && (
+        {tagSubCourse && clubCourses.length > 1 && (
           <>
             <Text style={styles.label}>Specific Course</Text>
             <TextInput
               style={styles.input}
               value={subCourseName}
               onChangeText={setSubCourseName}
-              placeholder="For clubs with multiple courses, e.g. Stadium Course"
+              placeholder={`e.g. ${clubCourses.slice(0, 2).join(', ')}`}
               placeholderTextColor={colors.muted}
               autoCorrect={false}
             />
           </>
         )}
-
-        <Text style={styles.label}>{playingOneNine ? 'Hole (1–9)' : 'Hole'}</Text>
-        <View style={styles.holePickerGrid}>
-          {Array.from({ length: playingOneNine ? 9 : 18 }, (_, i) => i + 1).map((n) => {
-            const selected = hole === String(n);
-            return (
-              <TouchableOpacity
-                key={n}
-                style={[styles.holePickerCell, selected && styles.holePickerCellSelected]}
-                onPress={() => setHole(String(n))}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.holePickerCellText, selected && styles.holePickerCellTextSelected]}>
-                  {n}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <Text style={styles.label}>Par</Text>
-        <TextInput
-          style={styles.input}
-          value={par}
-          onChangeText={setPar}
-          keyboardType="number-pad"
-          placeholder="#"
-          placeholderTextColor={colors.muted}
-        />
 
         <Text style={styles.label}>Caption</Text>
         <MentionTextInput

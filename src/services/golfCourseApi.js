@@ -157,9 +157,19 @@ async function apiFetch(path) {
   return body;
 }
 
+// Successful searches are cached in memory for the life of the app, like
+// course details below: PostScreen looks up a picked club's siblings (see
+// getClubNines and getClubCourses) with the same query, so selecting a course
+// costs at most one search request however many helpers need the siblings.
+const searchCache = new Map();
+
 export async function searchCourses(query) {
+  const key = query.trim().toLowerCase();
+  if (searchCache.has(key)) return searchCache.get(key);
   const data = await apiFetch(`/search?search_query=${encodeURIComponent(query)}`);
-  return (data?.courses ?? []).map(normalizeCourse);
+  const results = (data?.courses ?? []).map(normalizeCourse);
+  searchCache.set(key, results);
+  return results;
 }
 
 // The API often returns one entry per nine/layout of the same club, each with
@@ -354,6 +364,33 @@ export async function getClubNines(course) {
   };
   // Stable sort, so any nine missing from the list stays alphabetical at the end.
   return nines.sort((a, b) => rank(a) - rank(b));
+}
+
+// The separate courses at a course's club, by the API's course_name for each
+// (Philadelphia Cricket Club: Militia Hill, St. Martins, Wissahickon), for
+// PostScreen's "Tag a specific course". Siblings are the search results
+// sharing the club's name (and city, when both have one). An entry whose
+// course_name is just a nine pairing (Scranton's "Old Course - Pines/Willows",
+// see getClubNines), routing-only, or the club's own name isn't a separate
+// course. Empty unless there are at least two, so a single 18 like Elmhurst
+// Country Club gets nothing.
+export async function getClubCourses(course) {
+  const clubName = course?.name?.trim().toLowerCase();
+  if (!clubName) return [];
+  const city = course.city?.trim().toLowerCase();
+  const siblings = await searchCourses(course.name).catch(() => []);
+  const byName = new Map();
+  for (const entry of [course, ...siblings]) {
+    if (entry.name?.trim().toLowerCase() !== clubName) continue;
+    const entryCity = entry.city?.trim().toLowerCase();
+    if (city && entryCity && entryCity !== city) continue;
+    const layout = entry.layoutName?.trim();
+    if (!layout || parseNinePairing(layout) || isRoutingOnlyName(layout)) continue;
+    if (layout.toLowerCase() === clubName) continue;
+    if (!byName.has(layout.toLowerCase())) byName.set(layout.toLowerCase(), layout);
+  }
+  if (byName.size < 2) return [];
+  return Array.from(byName.values()).sort((a, b) => a.localeCompare(b));
 }
 
 // True for exactly one course object, the first one this session sees, so

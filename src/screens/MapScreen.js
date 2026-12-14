@@ -9,7 +9,7 @@ import FriendSearchBar from '../components/map/FriendSearchBar';
 import NearMePill from '../components/map/NearMePill';
 import StatePushPin from '../components/map/StatePushPin';
 import CoursePushPin from '../components/map/CoursePushPin';
-import ZoomControls from '../components/map/ZoomControls';
+import ZoomControls, { ZOOM_CONTROLS_HEIGHT } from '../components/map/ZoomControls';
 import CoursesPlayedBadge, { COURSES_PLAYED_BADGE_OFFSET } from '../components/map/CoursesPlayedBadge';
 import CoursePopupCard from '../components/map/CoursePopupCard';
 import FeedCoursePopupCard from '../components/map/FeedCoursePopupCard';
@@ -64,6 +64,10 @@ function withCoords(courses, context) {
 // Width of the right-side course list panel; the zoom controls and played
 // badge shift left by this much while it's showing so they stay tappable.
 const COURSE_LIST_PANEL_WIDTH = 150;
+// The course list shows about five rows (one or two lines of 11pt text each)
+// and scrolls inside the panel for the rest.
+const COURSE_LIST_VISIBLE_ROWS = 5;
+const COURSE_LIST_ROW_HEIGHT = 38;
 
 function CourseMarker({ course, highlighted, onPress }) {
   return (
@@ -241,6 +245,9 @@ export default function MapScreen({ navigation, route }) {
   // Me or friend-filter mode once markers have loaded. Dismissable via its
   // close button; re-entering either mode brings it back.
   const markerCourses = withCoords(mapMarkers, 'render markers');
+  // Zoom sits top-right, below the Played badge while it shows; the course
+  // list is laid out to stay clear of it (see courseListSlot).
+  const zoomControlsTop = showPlayedBadge ? 12 + COURSES_PLAYED_BADGE_OFFSET : 12;
   const showCourseList =
     !courseListHidden && (filter === MAP_FILTERS.NEAR || !!friendFilter) && markerCourses.length > 0;
   useEffect(() => {
@@ -464,40 +471,46 @@ export default function MapScreen({ navigation, route }) {
           )}
 
           {showCourseList && (
+            // Vertically centered on the map's right edge. The same clearance
+            // top and bottom keeps it centered while guaranteeing it stays
+            // below the zoom controls; on a short screen the panel shrinks
+            // (and scrolls) rather than reaching them. Shared by friend mode
+            // and Courses Near Me.
             <View
-              style={[
-                styles.courseListPanel,
-                showPlayedBadge && { top: 12 + COURSES_PLAYED_BADGE_OFFSET },
-              ]}
+              style={[styles.courseListSlot, { paddingVertical: zoomControlsTop + ZOOM_CONTROLS_HEIGHT + 12 }]}
+              pointerEvents="box-none"
             >
-              <View style={styles.courseListHeader}>
-                <Text style={styles.courseListTitle}>Courses</Text>
-                <TouchableOpacity
-                  onPress={() => setCourseListHidden(true)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="close" size={16} color={colors.white} />
-                </TouchableOpacity>
-              </View>
-              <FlatList
-                data={markerCourses}
-                keyExtractor={(course) => `${course.id}-${course.isFriend ? 'friend' : 'mine'}`}
-                renderItem={({ item }) => (
+              <View style={styles.courseListPanel}>
+                <View style={styles.courseListHeader}>
+                  <Text style={styles.courseListTitle}>Courses</Text>
                   <TouchableOpacity
-                    style={[
-                      styles.courseListItem,
-                      selectedCourse?.id === item.id && styles.courseListItemSelected,
-                    ]}
-                    onPress={guard(() => focusCourseOnMap(item))}
-                    activeOpacity={0.6}
+                    onPress={() => setCourseListHidden(true)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <Text style={styles.courseListItemText} numberOfLines={2}>
-                      {item.name}
-                    </Text>
+                    <Ionicons name="close" size={16} color={colors.white} />
                   </TouchableOpacity>
-                )}
-                ItemSeparatorComponent={() => <View style={styles.courseListDivider} />}
-              />
+                </View>
+                <FlatList
+                  data={markerCourses}
+                  keyExtractor={(course) => `${course.id}-${course.isFriend ? 'friend' : 'mine'}`}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={[
+                        styles.courseListItem,
+                        selectedCourse?.id === item.id && styles.courseListItemSelected,
+                      ]}
+                      onPress={guard(() => focusCourseOnMap(item))}
+                      activeOpacity={0.6}
+                    >
+                      <Text style={styles.courseListItemText} numberOfLines={2}>
+                        {item.name}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  ItemSeparatorComponent={() => <View style={styles.courseListDivider} />}
+                  style={styles.courseList}
+                />
+              </View>
             </View>
           )}
 
@@ -512,10 +525,7 @@ export default function MapScreen({ navigation, route }) {
           <ZoomControls
             onZoomIn={guard(handleZoomIn)}
             onZoomOut={guard(handleZoomOut)}
-            style={[
-              showPlayedBadge && { top: 12 + COURSES_PLAYED_BADGE_OFFSET },
-              showCourseList && { right: 16 + COURSE_LIST_PANEL_WIDTH },
-            ]}
+            style={{ top: zoomControlsTop }}
           />
         </View>
 
@@ -694,13 +704,25 @@ const styles = StyleSheet.create({
   map: {
     flex: 1,
   },
-  courseListPanel: {
+  courseListSlot: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
+    justifyContent: 'center',
+  },
+  courseListPanel: {
     width: COURSE_LIST_PANEL_WIDTH,
+    flexShrink: 1,
     backgroundColor: 'rgba(13,31,60,0.85)',
+    borderTopLeftRadius: 10,
+    borderBottomLeftRadius: 10,
+    overflow: 'hidden',
+  },
+  courseList: {
+    flexGrow: 0,
+    flexShrink: 1,
+    maxHeight: COURSE_LIST_VISIBLE_ROWS * COURSE_LIST_ROW_HEIGHT,
   },
   courseListHeader: {
     flexDirection: 'row',
@@ -728,6 +750,7 @@ const styles = StyleSheet.create({
   courseListItemText: {
     color: colors.white,
     fontSize: 11,
+    lineHeight: 14,
   },
   courseListDivider: {
     height: 0.5,
