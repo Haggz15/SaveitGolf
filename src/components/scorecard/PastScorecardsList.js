@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   },
   lowValue: {
     color: colors.white,
-    fontSize: 26,
+    fontSize: 21,
     fontFamily: 'Cinzel_700Bold',
   },
   emptyText: {
