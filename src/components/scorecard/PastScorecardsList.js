@@ -130,15 +130,16 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
   return (
     <View>
       {lows.length > 0 && (
-        // Centered over the cards: a small muted system-font label above each
-        // score in the Cinzel serif, with a hairline divider between the two
-        // (a single low stays centered on its own).
+        // Centered over the cards: each low reads "LOW 18: 73" on one line,
+        // the small muted label and the larger Cinzel score nested in one
+        // Text so they share a baseline. Two lows sit side by side with a gap
+        // and wrap onto two centered lines on narrow screens.
         <View style={styles.lowsRow}>
-          {lows.map((low, index) => (
-            <View key={low.label} style={[styles.lowItem, index > 0 && styles.lowItemDivider]}>
-              <Text style={styles.lowLabel}>{low.label}</Text>
+          {lows.map((low) => (
+            <Text key={low.label} style={styles.lowItem}>
+              <Text style={styles.lowLabel}>{low.label}: </Text>
               <Text style={styles.lowValue}>{low.value}</Text>
-            </View>
+            </Text>
           ))}
         </View>
       )}
@@ -196,24 +197,22 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
 const styles = StyleSheet.create({
   lowsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
-    alignItems: 'center',
+    alignItems: 'baseline',
+    columnGap: 32,
+    rowGap: 4,
     marginBottom: 14,
+    paddingHorizontal: 12,
   },
   lowItem: {
-    alignItems: 'center',
-    paddingHorizontal: 22,
-  },
-  lowItemDivider: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: 'rgba(255,255,255,0.25)',
+    textAlign: 'center',
   },
   lowLabel: {
     color: colors.muted,
     fontSize: 10,
     fontWeight: '600',
     letterSpacing: 1.5,
-    marginBottom: 2,
   },
   lowValue: {
     color: colors.white,
