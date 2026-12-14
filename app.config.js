@@ -28,7 +28,7 @@ module.exports = {
       checkAutomatically: 'ON_LOAD',
       fallbackToCacheTimeout: 0,
     },
-    runtimeVersion: '1.1.0',
+    runtimeVersion: { policy: 'appVersion' },
     ios: {
       bundleIdentifier: 'com.saveitgolf.app',
       buildNumber: '37',
@@ -85,6 +85,7 @@ module.exports = {
         },
       ],
       'expo-sharing',
+      'expo-status-bar',
       [
         'expo-image-picker',
         {

@@ -9,14 +9,16 @@
       "distribution": "internal",
       "environment": "development",
       "ios": {
-        "resourceClass": "m-medium"
+        "resourceClass": "m-medium",
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     },
     "preview": {
       "distribution": "internal",
       "environment": "preview",
       "ios": {
-        "resourceClass": "m-medium"
+        "resourceClass": "m-medium",
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     },
     "production": {
@@ -26,7 +28,8 @@
         "GOLF_COURSE_API_KEY": "YFLVNLXAT3GXCYCBS64LDXZXOY"
       },
       "ios": {
-        "resourceClass": "m-medium"
+        "resourceClass": "m-medium",
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     }
   },
