@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform, Alert } from 'react-native';
 import colors from '../../theme/colors';
 import { getScorecards, deleteScorecard, setScorecardPinned } from '../../services/scorecards';
@@ -15,6 +15,31 @@ function diffColor(totalScore, totalPar) {
   if (diff > 0) return colors.red;
   if (diff < 0) return colors.green;
   return colors.offWhite;
+}
+
+// A round counts toward a low only if it's a full 9 or 18 with a real
+// (positive) score on every hole, so a partial round can never show as a low.
+function completedHoleCount(scorecard) {
+  const holes = [...(scorecard.front ?? []), ...(scorecard.back ?? [])];
+  if (holes.length !== 9 && holes.length !== 18) return null;
+  if (scorecard.holesCount != null && scorecard.holesCount !== holes.length) return null;
+  if (!holes.every((h) => Number.isFinite(h.score) && h.score > 0)) return null;
+  return holes.length;
+}
+
+// Lowest total strokes (not +/- par) for completed 9- and 18-hole rounds;
+// either is null when the user has no completed round of that length.
+function lowScores(scorecards) {
+  let low9 = null;
+  let low18 = null;
+  for (const sc of scorecards) {
+    const count = completedHoleCount(sc);
+    const total = Number(sc.totalScore);
+    if (!count || !Number.isFinite(total) || total <= 0) continue;
+    if (count === 18 && (low18 == null || total < low18)) low18 = total;
+    if (count === 9 && (low9 == null || total < low9)) low9 = total;
+  }
+  return { low9, low18 };
 }
 
 // Newest-first list of a user's logged rounds — used on the Scorecard
@@ -42,6 +67,11 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
   useEffect(() => {
     loadScorecards();
   }, [loadScorecards]);
+
+  const { low9, low18 } = useMemo(() => lowScores(scorecards), [scorecards]);
+  const lowsLabel = [low18 != null && `Low 18: ${low18}`, low9 != null && `Low 9: ${low9}`]
+    .filter(Boolean)
+    .join(' · ');
 
   function handleDeleteScorecard(scorecardId) {
     const runDelete = async () => {
@@ -98,6 +128,7 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
 
   return (
     <View>
+      {lowsLabel ? <Text style={styles.lowsHeading}>{lowsLabel}</Text> : null}
       {scorecards.map((item) => (
         <View key={item.id} style={styles.cardWrap}>
           <TouchableOpacity
@@ -150,6 +181,12 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
 }
 
 const styles = StyleSheet.create({
+  lowsHeading: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
   emptyText: {
     color: colors.muted,
     fontSize: 13,

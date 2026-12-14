@@ -24,6 +24,7 @@ function mapRow(row) {
     date: formatDate(row.played_at ?? row.created_at),
     front,
     ...(back.length ? { back } : {}),
+    holesCount: row.holes_count ?? holes.length,
     // The owner's manual overrides (Edit Score) win over the hole-by-hole
     // totals saved with the round.
     totalScore: row.manual_total ?? row.total_score,

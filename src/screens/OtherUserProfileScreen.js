@@ -25,6 +25,7 @@ import { formatHandicap } from '../utils/handicap';
 import UploadTileMedia from '../components/profile/UploadTileMedia';
 import { useTaggedPosts } from '../hooks/useTaggedPosts';
 import { useLikeSync } from '../utils/postLikeSync';
+import { getCurrentTabName } from '../hooks/useFriendMapProfileBack';
 
 const TABS = ['Uploads', 'Courses Played', 'Tagged Posts'];
 
@@ -291,6 +292,12 @@ export default function OtherUserProfileScreen({ route, navigation }) {
         viewFriendUsername: profile?.username,
         viewFriendName: profile?.full_name,
         viewFriendAt: Date.now(),
+        // Lets the map's back button return here (see
+        // useFriendMapProfileBack) — jumping to the Map tab pops this
+        // screen, so the map has to push it again, over the tab it was
+        // opened from.
+        originProfileUsername: profile?.username,
+        originTab: getCurrentTabName(navigation),
       },
     });
   }

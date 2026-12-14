@@ -17,6 +17,7 @@ import MapErrorBoundary from '../components/map/MapErrorBoundary';
 import SilentMarkerBoundary from '../components/map/SilentMarkerBoundary';
 import { MapWarningBanner } from '../components/map/MapMessageBanner';
 import PinDropBanner from '../components/map/PinDropBanner';
+import ProfileBackButton from '../components/map/ProfileBackButton';
 import Toast from '../components/Toast';
 import CourseSearchModal from '../components/profile/CourseSearchModal';
 import colors from '../theme/colors';
@@ -30,6 +31,7 @@ import {
 } from '../hooks/useCourseMapData';
 import { testApiKey, testApiCall } from '../services/golfCourseApi';
 import { useAuth } from '../context/AuthContext';
+import { useFriendMapProfileBack } from '../hooks/useFriendMapProfileBack';
 import { addSearchedCourse, addManualCourse } from '../services/myCourses';
 import { filterCoursesWithValidCoordinates } from '../utils/mapCoords';
 import { toTitleCase } from '../utils/titleCase';
@@ -216,6 +218,15 @@ export default function MapScreen({ navigation, route }) {
     userId: user?.id,
   });
 
+  // Back to the profile whose "View [name]'s Courses on Map" opened this
+  // friend view; absent for a friend picked in the map's own Friend Search.
+  const { showProfileBack, profileBackName, goBackToProfile, clearProfileOrigin } = useFriendMapProfileBack({
+    navigation,
+    route,
+    friendFilter,
+    clearFriendFilter,
+  });
+
   // The Played pill's "Add Course" (own map only) saves to my_courses, the
   // same list Profile's Courses Played reads, then refetches the map's copy.
   // Errors bubble to CourseSearchModal, which stays open and alerts.
@@ -372,12 +383,19 @@ export default function MapScreen({ navigation, route }) {
 
   const handleSelectFriend = (profile) => {
     animateHeader();
+    clearProfileOrigin();
     loadFriendCourses(profile);
   };
 
   const handleClearFriendFilter = () => {
     animateHeader();
+    clearProfileOrigin();
     clearFriendFilter();
+  };
+
+  const handleBackToProfile = () => {
+    animateHeader();
+    goBackToProfile();
   };
 
   const handleRequestCourse = () => {
@@ -552,6 +570,7 @@ export default function MapScreen({ navigation, route }) {
         pointerEvents="box-none"
         onLayout={(e) => setOverlayHeight(e.nativeEvent.layout.height)}
       >
+        {showProfileBack && <ProfileBackButton name={profileBackName} onPress={handleBackToProfile} />}
         {showCourseSearch && (
           <CourseSearchBar
             floating

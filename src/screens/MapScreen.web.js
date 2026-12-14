@@ -10,6 +10,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Header from '../components/Header';
 import CourseSearchBar from '../components/map/CourseSearchBar';
 import FriendSearchBar from '../components/map/FriendSearchBar';
+import ProfileBackButton from '../components/map/ProfileBackButton';
+import { useFriendMapProfileBack } from '../hooks/useFriendMapProfileBack';
 import NearMePill from '../components/map/NearMePill';
 import ZoomControls from '../components/map/ZoomControls';
 import CoursesPlayedBadge, { COURSES_PLAYED_BADGE_OFFSET } from '../components/map/CoursesPlayedBadge';
@@ -240,6 +242,15 @@ export default function MapScreen({ navigation, route }) {
     userId: user?.id,
   });
 
+  // Back to the profile whose "View [name]'s Courses on Map" opened this
+  // friend view; absent for a friend picked in the map's own Friend Search.
+  const { showProfileBack, profileBackName, goBackToProfile, clearProfileOrigin } = useFriendMapProfileBack({
+    navigation,
+    route,
+    friendFilter,
+    clearFriendFilter,
+  });
+
   // The Played pill's "Add Course" (own map only) saves to my_courses, the
   // same list Profile's Courses Played reads, then refetches the map's copy.
   // Errors bubble to CourseSearchModal, which stays open and alerts.
@@ -342,6 +353,7 @@ export default function MapScreen({ navigation, route }) {
   return (
     <View style={styles.screen}>
       <Header />
+      {showProfileBack && <ProfileBackButton name={profileBackName} onPress={goBackToProfile} />}
       {/* Always rendered immediately on mount — no zoom-level gating, no
           loading state — so the search bar is never hidden behind the
           Level 1 full-US pin view (see Fix 1). */}
@@ -358,7 +370,13 @@ export default function MapScreen({ navigation, route }) {
         onBlur={() => setCourseSearchFocused(false)}
       />
       {!courseSearchFocused && (
-        <FriendSearchBar currentUserId={user?.id} onSelectFriend={loadFriendCourses} />
+        <FriendSearchBar
+          currentUserId={user?.id}
+          onSelectFriend={(profile) => {
+            clearProfileOrigin();
+            loadFriendCourses(profile);
+          }}
+        />
       )}
       {friendFilter && (
         <View style={styles.friendBanner}>
@@ -379,7 +397,13 @@ export default function MapScreen({ navigation, route }) {
               thumbColor={colors.white}
             />
           </View>
-          <TouchableOpacity onPress={clearFriendFilter} style={styles.friendBannerClear}>
+          <TouchableOpacity
+            onPress={() => {
+              clearProfileOrigin();
+              clearFriendFilter();
+            }}
+            style={styles.friendBannerClear}
+          >
             <Text style={styles.friendBannerClearText}>Clear</Text>
           </TouchableOpacity>
         </View>
