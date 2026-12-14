@@ -8,6 +8,7 @@ import { geocodeCourseCoordinates, reverseGeocode } from '../services/geocoding'
 import { saveCourseLocation, CourseAlreadyPinnedError } from '../services/courseLocations';
 import { getMyCourses, updateMyCourseCoordinates, getSavedCourseCoordinates } from '../services/myCourses';
 import { getFriendMyCourses } from '../services/friendMap';
+import { getCourseRankings, sortCoursesByRanking } from '../services/courseRankings';
 import { getAllCoursesInState } from '../services/stateCourses';
 import { courseHasValidCoordinates } from '../utils/mapCoords';
 import { haversineMiles } from '../utils/distance';
@@ -244,8 +245,18 @@ export function useCourseMapData({
     let cancelled = false;
     setMyCoursesLoading(true);
     console.log('[useCourseMapData] fetching my_courses for userId:', userId);
-    getMyCourses(userId)
-      .then(async (rows) => {
+    // Rankings are fetched alongside so the Played list (and the pins built
+    // from it) follow the user's Course Rankings, best first; a rankings
+    // failure just leaves the my_courses order as-is.
+    Promise.all([
+      getMyCourses(userId),
+      getCourseRankings(userId).catch((err) => {
+        console.error('[useCourseMapData] failed to load course rankings:', err.message);
+        return [];
+      }),
+    ])
+      .then(async ([unsortedRows, rankings]) => {
+        const rows = sortCoursesByRanking(unsortedRows, rankings);
         console.log('[useCourseMapData] my_courses rows fetched:', rows.length);
         if (cancelled) return;
         // Rows saved before they had coordinates (or whose address didn't
@@ -694,11 +705,13 @@ export function useCourseMapData({
         seen.add(c.id);
         merged.push({ ...c, isMine: false });
       }
-      merged = merged.filter(
-        (c) =>
-          courseHasValidCoordinates(c) &&
-          haversineMiles(nearMeOrigin.latitude, nearMeOrigin.longitude, c.lat, c.lng) <= NEAR_ME_RADIUS_MILES
-      );
+      // Nearest first — the Played list's ranking order doesn't apply here.
+      merged = merged
+        .filter((c) => courseHasValidCoordinates(c))
+        .map((c) => ({ c, d: haversineMiles(nearMeOrigin.latitude, nearMeOrigin.longitude, c.lat, c.lng) }))
+        .filter(({ d }) => d <= NEAR_ME_RADIUS_MILES)
+        .sort((a, b) => a.d - b.d)
+        .map(({ c }) => c);
     }
     const count = merged.length;
 

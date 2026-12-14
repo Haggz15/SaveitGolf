@@ -69,9 +69,10 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
   }, [loadScorecards]);
 
   const { low9, low18 } = useMemo(() => lowScores(scorecards), [scorecards]);
-  const lowsLabel = [low18 != null && `Low 18: ${low18}`, low9 != null && `Low 9: ${low9}`]
-    .filter(Boolean)
-    .join(' · ');
+  const lows = [
+    low18 != null && { label: 'LOW 18', value: low18 },
+    low9 != null && { label: 'LOW 9', value: low9 },
+  ].filter(Boolean);
 
   function handleDeleteScorecard(scorecardId) {
     const runDelete = async () => {
@@ -128,7 +129,19 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
 
   return (
     <View>
-      {lowsLabel ? <Text style={styles.lowsHeading}>{lowsLabel}</Text> : null}
+      {lows.length > 0 && (
+        // Centered over the cards: a small muted system-font label above each
+        // score in the Cinzel serif, with a hairline divider between the two
+        // (a single low stays centered on its own).
+        <View style={styles.lowsRow}>
+          {lows.map((low, index) => (
+            <View key={low.label} style={[styles.lowItem, index > 0 && styles.lowItemDivider]}>
+              <Text style={styles.lowLabel}>{low.label}</Text>
+              <Text style={styles.lowValue}>{low.value}</Text>
+            </View>
+          ))}
+        </View>
+      )}
       {scorecards.map((item) => (
         <View key={item.id} style={styles.cardWrap}>
           <TouchableOpacity
@@ -181,11 +194,31 @@ export default function PastScorecardsList({ userId, onSelect, onDeleted, emptyT
 }
 
 const styles = StyleSheet.create({
-  lowsHeading: {
+  lowsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  lowItem: {
+    alignItems: 'center',
+    paddingHorizontal: 22,
+  },
+  lowItemDivider: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: 'rgba(255,255,255,0.25)',
+  },
+  lowLabel: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    marginBottom: 2,
+  },
+  lowValue: {
     color: colors.white,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 10,
+    fontSize: 26,
+    fontFamily: 'Cinzel_700Bold',
   },
   emptyText: {
     color: colors.muted,

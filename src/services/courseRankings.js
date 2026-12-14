@@ -32,6 +32,26 @@ export function mergeRankingsIntoCourses(courses, rankings) {
   });
 }
 
+// Orders courses by the owner's Course Rankings, best (highest rating)
+// first — ranked courses lead, then unranked ones in their incoming order,
+// matching Profile's Courses Played list. With no rated courses the input
+// order is returned unchanged. `getMatch` maps each course to the
+// { courseId, courseName } shape findRankingForCourse expects.
+export function sortCoursesByRanking(courses, rankings, getMatch = (c) => c) {
+  const list = courses ?? [];
+  if (!rankings?.some((r) => r.rating != null)) return list;
+  const withRating = list.map((course, index) => ({
+    course,
+    index,
+    rating: findRankingForCourse(rankings, getMatch(course))?.rating ?? null,
+  }));
+  const ranked = withRating
+    .filter((c) => c.rating != null)
+    .sort((a, b) => b.rating - a.rating || a.index - b.index);
+  const unranked = withRating.filter((c) => c.rating == null);
+  return [...ranked, ...unranked].map((c) => c.course);
+}
+
 export async function getCourseRankings(userId) {
   const { data, error } = await supabase
     .from('course_rankings')

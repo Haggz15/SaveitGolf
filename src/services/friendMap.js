@@ -1,5 +1,6 @@
 import { getMyCourses, getSavedCourseCoordinates, updateMyCourseCoordinates } from './myCourses';
 import { geocodeCourseCoordinates } from './geocoding';
+import { getCourseRankings, sortCoursesByRanking } from './courseRankings';
 
 // A friend's own My Courses list (my_courses is publicly selectable via
 // RLS, so this works for any userId) — used by the Map's friend view, which
@@ -13,8 +14,17 @@ import { geocodeCourseCoordinates } from './geocoding';
 // RLS policy only allows the course's owner to write it, so this silently
 // no-ops when viewing someone else's courses and the course is simply
 // re-geocoded next time.
+// Ordered by the friend's own Course Rankings (best first, unranked after in
+// my_courses order); course_rankings is publicly selectable too.
 export async function getFriendMyCourses(userId) {
-  const rows = await getMyCourses(userId);
+  const [unsortedRows, rankings] = await Promise.all([
+    getMyCourses(userId),
+    getCourseRankings(userId).catch((err) => {
+      console.error("[friendMap] failed to load friend's course rankings:", err.message);
+      return [];
+    }),
+  ]);
+  const rows = sortCoursesByRanking(unsortedRows, rankings);
   const withCoords = [];
   for (const r of rows) {
     let lat = r.latitude;
