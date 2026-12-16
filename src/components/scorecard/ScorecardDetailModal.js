@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 import ScorecardFlipCard from './ScorecardFlipCard';
+import ScorecardActions from './ScorecardActions';
 import PhotoLayoutToggle from './PhotoLayoutToggle';
 import WebPhotoCropModal from './WebPhotoCropModal';
 import PhotoCropModal from './PhotoCropModal';
@@ -52,14 +53,14 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
   const prevPhotoPositionRef = useRef(photoPosition);
   // Native only: PhotoCropModal, opened from the photo's Crop Photo action.
   const [showCrop, setShowCrop] = useState(false);
-  // Change / Crop / Remove Photo sheet, opened by tapping the attached photo.
+  // Change / Crop / Remove Photo sheet, opened by the Change photo button.
   const [showPhotoActions, setShowPhotoActions] = useState(false);
   // 'side' or 'behind' (Fix 2/5) — initialized from the scorecard's saved
   // preference and reset whenever a different scorecard is opened.
   const [photoLayout, setPhotoLayout] = useState('behind');
   // True while a just-picked photo is uploading to Supabase storage in the
   // background — the picked photo is already showing locally (see
-  // applyPickedPhoto), this just drives a small "Uploading…" indicator.
+  // applyPickedPhoto), this just puts "Uploading…" on the photo button.
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [showEditScore, setShowEditScore] = useState(false);
@@ -177,9 +178,11 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     setRepositioningWeb(false);
   }
 
-  // Tapping the attached photo offers Change / Crop / Remove Photo.
-  function handlePhotoPress() {
+  // Add photo opens the picker; once there's a photo the button offers
+  // Change / Crop / Remove instead.
+  function handlePhotoButton() {
     if (photoUri) setShowPhotoActions(true);
+    else handlePickPhoto();
   }
 
   // The card's ‹ button: takes the photo off the card for now, without
@@ -302,13 +305,19 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
               photoUri={photoUri}
               photoLayout={photoLayout}
               photoPosition={photoPosition}
-              onRequestPhoto={isOwner ? handlePhotoPress : undefined}
               onRemovePhoto={handleHidePhoto}
               onAddPhoto={isOwner ? handlePickPhoto : savedPhotoUrl ? () => {} : undefined}
               onEditScore={isOwner && scorecard.id ? () => setShowEditScore(true) : undefined}
-              uploadLabel={uploadingPhoto ? 'Uploading…' : null}
               onShare={() => setShowShareModal(true)}
             />
+            {isOwner && (
+              <ScorecardActions
+                hasPhoto={Boolean(photoUri)}
+                photoStatus={uploadingPhoto ? 'Uploading…' : null}
+                onPhoto={handlePhotoButton}
+                onEdit={scorecard.id ? () => setShowEditScore(true) : undefined}
+              />
+            )}
           </ScrollView>
         )}
       </View>

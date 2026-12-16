@@ -373,10 +373,7 @@ function RemovePhotoButton({ onPress, hideShareExtras, style }) {
 // `photoLayout`, and every piece of type steps up a size (`plain`) since
 // there's no photo competing with the scores — the card's height still just
 // follows its content, so the bigger type fills it rather than leaving
-// navy around a small block of numbers. `onRequestPhoto` re-opens the picker when the visible
-// photo itself is tapped, and is only passed by the live "new scorecard"
-// view — past scorecards fetched from Supabase render read-only unless
-// `onAddPhoto` is passed too (see ScorecardDetailModal, owner-only).
+// navy around a small block of numbers.
 // `onAddPhoto`, when passed, renders the green plus beside the front/back
 // totals row — it stays visible even once a photo is showing, just dimmed
 // and inert, since `onRemovePhoto` (via the remove button) is what undoes
@@ -394,7 +391,6 @@ export default function ScorecardCard({
   photoUri,
   photoLayout = 'behind',
   photoPosition,
-  onRequestPhoto,
   onRemovePhoto,
   onAddPhoto,
   onEditScore,
@@ -432,8 +428,6 @@ export default function ScorecardCard({
   const isBackNine = isNineHoleRound && scorecard.nineSide === 'back';
   const holeNumberOffset = isBackNine ? 9 : 0;
   const frontLabel = isBackNine ? 'Back' : 'Front';
-
-  const PhotoWrapper = onRequestPhoto ? TouchableOpacity : View;
 
   const cardBody = (
     <View style={styles.cardBody}>
@@ -491,11 +485,7 @@ export default function ScorecardCard({
           <View style={styles.sideLeft} onLayout={(e) => setScoresHeight(e.nativeEvent.layout.height)}>
             {cardBody}
           </View>
-          <PhotoWrapper
-            style={[styles.sideRight, scoresHeight > 0 ? { height: scoresHeight } : null]}
-            onPress={onRequestPhoto}
-            activeOpacity={onRequestPhoto ? 0.9 : 1}
-          >
+          <View style={[styles.sideRight, scoresHeight > 0 ? { height: scoresHeight } : null]}>
             <Image
               source={{ uri: photoUri }}
               style={[styles.sidePhotoImage, photoPositionStyle]}
@@ -513,16 +503,12 @@ export default function ScorecardCard({
               onLogoLoad={onLogoLoad}
               style={styles.sideExportWatermark}
             />
-          </PhotoWrapper>
+          </View>
         </View>
       ) : (
         <>
           {hasPhoto && (
-            <PhotoWrapper
-              style={styles.photoBackground}
-              onPress={onRequestPhoto}
-              activeOpacity={onRequestPhoto ? 0.9 : 1}
-            >
+            <View style={styles.photoBackground}>
               <Image
                 source={{ uri: photoUri }}
                 style={[styles.photoImage, photoPositionStyle]}
@@ -530,7 +516,7 @@ export default function ScorecardCard({
                 onLoad={onPhotoLoad}
                 onError={onPhotoError}
               />
-            </PhotoWrapper>
+            </View>
           )}
 
           {hasPhoto && (

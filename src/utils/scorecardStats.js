@@ -144,7 +144,7 @@ export function advancedStats(scorecard) {
         label: isPartial ? `Total putts (${putts.length} ${putts.length === 1 ? 'hole' : 'holes'})` : 'Total putts',
         value: `${putts.reduce((sum, p) => sum + p, 0)}`,
       },
-      { key: 'threePutts', label: '3-putts', value: isPartial ? `${threePutts}/${putts.length}` : `${threePutts}` }
+      { key: 'threePutts', label: '3-putts', value: `${threePutts}` }
     );
   }
 
@@ -153,7 +153,7 @@ export function advancedStats(scorecard) {
     stats.push({
       key: 'greens',
       label: 'Greens in regulation',
-      value: `${greens.filter((s) => s.gir).length}/${greens.length}`,
+      value: `${greens.filter((s) => s.gir).length}`,
     });
   }
 
@@ -162,7 +162,7 @@ export function advancedStats(scorecard) {
     stats.push({
       key: 'fairways',
       label: 'Fairways hit',
-      value: `${fairways.filter((s) => s.fairwayHit).length}/${fairways.length}`,
+      value: `${fairways.filter((s) => s.fairwayHit).length}`,
     });
   }
   return stats;

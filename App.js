@@ -4,7 +4,11 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts, DancingScript_700Bold } from '@expo-google-fonts/dancing-script';
-import { BarlowCondensed_700Bold, BarlowCondensed_800ExtraBold } from '@expo-google-fonts/barlow-condensed';
+import {
+  BarlowCondensed_700Bold,
+  BarlowCondensed_800ExtraBold,
+  BarlowCondensed_800ExtraBold_Italic,
+} from '@expo-google-fonts/barlow-condensed';
 import { Courgette_400Regular } from '@expo-google-fonts/courgette';
 import { Cinzel_700Bold } from '@expo-google-fonts/cinzel';
 import { Oswald_600SemiBold, Oswald_700Bold } from '@expo-google-fonts/oswald';
@@ -44,6 +48,7 @@ export default function App() {
     DancingScript_700Bold,
     BarlowCondensed_700Bold,
     BarlowCondensed_800ExtraBold,
+    BarlowCondensed_800ExtraBold_Italic,
     Courgette_400Regular,
     Cinzel_700Bold,
     Oswald_600SemiBold,

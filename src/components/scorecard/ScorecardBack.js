@@ -32,67 +32,45 @@ function ScoreBlock({ label, value, color, small, tall }) {
   );
 }
 
-// Widths as a share of the font size, rounded up so a line always fits: a bold
-// digit, a bold slash, and an average label character.
-const DIGIT_WIDTH = 0.66;
-const SLASH_WIDTH = 0.42;
-const LABEL_CHAR_WIDTH = 0.5;
-const STAT_GAP = 12;
-const STAT_MIN_HEIGHT = 46;
+// Room for the last italic digit's lean, which Android would cut off.
+const STAT_SLANT = 4;
+const STAT_MIN_HEIGHT = 44;
+const STAT_LINE = 1.1; // line height, as a share of the number's size
+const STAT_MAX_SIZE = 50; // always well under the total
+const DIGIT_WIDTH = 0.5; // generous, as a share of the number's size
 
-// The text sizes that fill `width` x `height` with one line per stat, the same
-// for every line: numbers as large as both allow, then labels as large as the
-// width left over, staying under half the number's size.
-function statSizes(stats, { width, height }) {
-  const valueWidth = Math.max(
-    ...stats.map(({ value }) => [...value].reduce((sum, c) => sum + (c === '/' ? SLASH_WIDTH : DIGIT_WIDTH), 0))
-  );
-  const labelWidth = Math.max(...stats.map(({ label }) => label.length)) * LABEL_CHAR_WIDTH;
-  const value = Math.floor(
-    Math.min(height / stats.length / 1.15, (width - STAT_GAP) / (valueWidth + labelWidth * 0.35))
-  );
-  const column = Math.ceil(value * valueWidth);
-  const label = Math.floor(Math.min(value * 0.45, (width - STAT_GAP - column) / labelWidth));
-  return { value, column, label };
-}
-
-// The advanced stats, top to bottom, spread evenly over whatever room the
-// score blocks leave. The numbers end and the labels start on the same line all
-// the way down.
+// The advanced stats, top to bottom, one equal row each over whatever height
+// the score blocks leave. The numbers grow with the rows, up to STAT_MAX_SIZE;
+// they end and the labels start on the same line all the way down.
 function StatList({ stats }) {
-  const [area, setArea] = useState(null);
-  const sizes = area && statSizes(stats, area);
+  const [height, setHeight] = useState(0);
+  const rowHeight = Math.max(height / stats.length, STAT_MIN_HEIGHT);
+  const fontSize = Math.min(Math.floor(rowHeight / STAT_LINE), STAT_MAX_SIZE);
+  const digits = Math.max(...stats.map(({ value }) => value.length));
+  const numberStyle = {
+    fontSize,
+    lineHeight: Math.round(fontSize * STAT_LINE),
+    minWidth: Math.ceil(fontSize * DIGIT_WIDTH * digits) + STAT_SLANT,
+  };
   return (
     <View
       style={[styles.stats, { flexBasis: stats.length * STAT_MIN_HEIGHT }]}
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        setArea({ width, height });
-      }}
+      onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
     >
-      {sizes &&
-        stats.map((stat) => (
-          <View key={stat.key} style={styles.statRow}>
-            <View style={styles.stat}>
-              <CardText
-                style={[
-                  styles.statValue,
-                  { width: sizes.column, fontSize: sizes.value, lineHeight: Math.round(sizes.value * 1.12) },
-                ]}
-              >
-                {stat.value}
-              </CardText>
-              <CardText style={[styles.statLabel, { fontSize: sizes.label }]}>{stat.label}</CardText>
-            </View>
-          </View>
-        ))}
+      {stats.map((stat) => (
+        <View key={stat.key} style={styles.stat}>
+          <CardText style={[styles.statValue, numberStyle]}>{stat.value}</CardText>
+          <CardText style={styles.statLabel}>{stat.label}</CardText>
+        </View>
+      ))}
     </View>
   );
 }
 
-// The back of the scorecard: total and score vs par, a block for every kind of
-// score (zeros included), and the advanced stats when the round has any. Rounds
-// saved before pars were required can have none, and show just the total.
+// The back of the scorecard: whose round it was, the total (the largest number
+// here) with its score vs par, a block for every kind of score (zeros
+// included), and the advanced stats when the round has any. Rounds saved before
+// pars were required can have no counts, and show just the total.
 // At least `minHeight` tall, taller if the content needs it. `username` is only
 // passed for the exported image.
 export default function ScorecardBack({ scorecard, fullName, username, minHeight }) {
@@ -101,20 +79,7 @@ export default function ScorecardBack({ scorecard, fullName, username, minHeight
   const stats = advancedStats(scorecard);
   const compositeName = compositeNameFor(scorecard, isNineHoleRound);
 
-  // The advanced stats need the room, so the total moves up into the header.
   const hasStats = stats.length > 0;
-  const total = (
-    <View style={styles.totalRow}>
-      <CardText style={[styles.total, hasStats && styles.totalSmall]}>{totalScore}</CardText>
-      {counts && (
-        <View style={[styles.diffPill, hasStats && styles.diffPillSmall, { backgroundColor: diffColor(diff) }]}>
-          <CardText style={[styles.diffText, hasStats && styles.diffTextSmall, diff < 0 && styles.diffTextUnder]}>
-            {diffLabel}
-          </CardText>
-        </View>
-      )}
-    </View>
-  );
 
   // Rare enough to get their own line, and only when there are any.
   const highlights = counts
@@ -127,24 +92,32 @@ export default function ScorecardBack({ scorecard, fullName, username, minHeight
   return (
     <View style={[styles.card, { minHeight }]}>
       <View style={styles.body}>
-        <StyledPlayerName fullName={fullName} plain />
-        <View style={styles.headerRow}>
-          <View style={styles.headerText}>
-            <CardText style={styles.courseName} numberOfLines={2}>
-              {scorecard.courseName}
+        <View style={styles.header}>
+          <StyledPlayerName fullName={fullName} plain />
+          <CardText style={styles.courseName} numberOfLines={2}>
+            {scorecard.courseName}
+          </CardText>
+          {compositeName ? (
+            <CardText style={styles.compositeName} numberOfLines={1}>
+              {compositeName}
             </CardText>
-            {compositeName ? (
-              <CardText style={styles.compositeName} numberOfLines={1}>
-                {compositeName}
-              </CardText>
-            ) : null}
-            {scorecard.date ? <CardText style={styles.date}>{scorecard.date}</CardText> : null}
-          </View>
-          {hasStats && total}
+          ) : null}
+          {scorecard.date ? <CardText style={styles.date}>{scorecard.date}</CardText> : null}
         </View>
 
         <View style={[styles.content, !hasStats && styles.contentNoStats]}>
-          {!hasStats && total}
+          {/* Equal sides keep the total centered, with or without the pill. */}
+          <View style={styles.totalRow}>
+            <View style={styles.totalSide} />
+            <CardText style={[styles.total, !hasStats && styles.totalNoStats]}>{totalScore}</CardText>
+            <View style={styles.totalSide}>
+              {counts && (
+                <View style={[styles.diffPill, { backgroundColor: diffColor(diff) }]}>
+                  <CardText style={[styles.diffText, diff < 0 && styles.diffTextUnder]}>{diffLabel}</CardText>
+                </View>
+              )}
+            </View>
+          </View>
 
           {highlights.length > 0 && (
             <View style={styles.highlights}>
@@ -195,21 +168,17 @@ const styles = StyleSheet.create({
   body: {
     flexGrow: 1,
     paddingHorizontal: 14,
-    paddingTop: 26,
+    paddingTop: 16,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 3,
-  },
-  headerText: {
-    flex: 1,
+  // Clear of the Share button, which sits over the top right corner.
+  header: {
+    paddingRight: 84,
   },
   courseName: {
     fontFamily: 'Cinzel_700Bold',
     fontSize: 14,
     lineHeight: 18,
+    marginTop: 3,
     color: colors.lightBlue,
   },
   compositeName: {
@@ -229,8 +198,8 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     justifyContent: 'center',
-    gap: 12,
-    paddingTop: 12,
+    gap: 10,
+    paddingTop: 6,
   },
   contentNoStats: {
     gap: 24,
@@ -238,37 +207,31 @@ const styles = StyleSheet.create({
   totalRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 8,
+  },
+  totalSide: {
+    flex: 1,
+    alignItems: 'flex-start',
   },
   total: {
     color: colors.white,
     fontSize: 72,
-    lineHeight: 80,
+    lineHeight: 76,
     fontWeight: '800',
   },
-  totalSmall: {
-    fontSize: 32,
-    lineHeight: 36,
+  totalNoStats: {
+    fontSize: 92,
+    lineHeight: 98,
   },
   diffPill: {
     borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  diffPillSmall: {
-    borderRadius: 9,
-    paddingHorizontal: 7,
-    paddingVertical: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
   },
   diffText: {
     color: colors.white,
     fontSize: 18,
     fontWeight: '800',
-  },
-  diffTextSmall: {
-    fontSize: 13,
-    lineHeight: 18,
   },
   diffTextUnder: {
     color: colors.brightGreenText,
@@ -359,28 +322,28 @@ const styles = StyleSheet.create({
   },
   // Takes all the height the score blocks leave. The basis (set per stat)
   // rather than the text decides its smallest size, so the text can be sized
-  // from it.
+  // from it. As wide as its longest row, and centered under the blocks.
   stats: {
     flexGrow: 1,
     flexShrink: 0,
-  },
-  statRow: {
-    flex: 1,
-    justifyContent: 'center',
+    alignSelf: 'center',
   },
   stat: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: STAT_GAP,
+    alignItems: 'center',
+    gap: 12,
   },
   statValue: {
+    fontFamily: 'BarlowCondensed_800ExtraBold_Italic',
     textAlign: 'right',
+    paddingRight: STAT_SLANT,
     color: colors.white,
-    fontWeight: '800',
   },
   statLabel: {
-    flex: 1,
     color: colors.muted,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '600',
   },
 });
