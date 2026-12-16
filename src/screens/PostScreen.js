@@ -1529,7 +1529,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   playButtonOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(6, 14, 26, 0.35)',

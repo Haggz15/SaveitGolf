@@ -123,7 +123,7 @@ export default function VideoPost({ source, isActive, isCurrent, muted = false, 
 
 const styles = StyleSheet.create({
   tapFeedback: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     width: '100%',
     height: '100%',
     alignItems: 'center',

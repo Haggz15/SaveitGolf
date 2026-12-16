@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navy,
   },
   pinOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

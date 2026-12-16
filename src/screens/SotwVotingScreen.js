@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   dimOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(6, 14, 26, 0.15)',
   },
   bottomGradient: {

@@ -161,8 +161,9 @@ const PostWatermarkCapture = forwardRef(function PostWatermarkCapture(_props, re
           format: job.overlayOnly ? 'png' : 'jpg',
           quality: 0.92,
           result: 'tmpfile',
-          width: job.pixelWidth,
-          height: job.pixelHeight,
+          // view-shot reads these as points on iOS and pixels on Android.
+          width: Platform.OS === 'ios' ? job.width : job.pixelWidth,
+          height: Platform.OS === 'ios' ? job.height : job.pixelHeight,
         }}
       >
         <View collapsable={false} style={{ width: job.width, height: job.height }}>

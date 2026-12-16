@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   videoOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 20 + HANDLE_WIDTH,
   },
   thumbStrip: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     flexDirection: 'row',
     borderRadius: 6,
     overflow: 'hidden',
