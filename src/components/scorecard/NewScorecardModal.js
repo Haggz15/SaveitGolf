@@ -17,22 +17,18 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
-import AdvancedHoleEntry, { AdvancedToggle } from './AdvancedHoleEntry';
+import AdvancedHoleEntry, { AdvancedToggle, ParPicker } from './AdvancedHoleEntry';
+import { OVER_PAR_RED } from './ScorecardFace';
 import { isEntryComplete, newEntries, roundFromEntries } from '../../utils/scorecardStats';
 import { dedupeCourseResults, searchCourses, getCourseById } from '../../services/golfCourseApi';
-
-// Typical 18-hole par distribution, used as a fallback whenever the selected
-// course has no live tee/par data (or the user free-typed a course name).
-const DEFAULT_HOLE_PATTERN = [4, 4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5];
 
 const SEARCH_DEBOUNCE_MS = 400;
 const AUTO_ADVANCE_DELAY_MS = 500;
 
 // For a 9-hole round played on the back nine, pull pars for holes 10-18
-// instead of 1-9 — both from live tee data and the default fallback
-// pattern (which happens to sum to par 36 either half). `known` is false
-// when the fallback pattern was used, so the card skips per-hole
-// birdie/bogey styling it can't actually vouch for.
+// instead of 1-9. A hole's par is null when the course isn't in the API (or
+// the API has no par for it); the user then picks the par while entering
+// scores.
 async function resolveHolePars(course, holesCount, nineSide) {
   const offset = holesCount === 9 && nineSide === 'back' ? 9 : 0;
   if (course?.id) {
@@ -41,15 +37,13 @@ async function resolveHolePars(course, holesCount, nineSide) {
       const primaryTee = full.tees?.male?.[0] ?? full.tees?.female?.[0];
       const holes = primaryTee?.holes;
       if (holes && holes.length >= offset + holesCount) {
-        const played = holes.slice(offset, offset + holesCount);
-        // A hole the API has no par for is a guess too.
-        return { pars: played.map((h) => h.par || 4), known: played.every((h) => h.par > 0) };
+        return holes.slice(offset, offset + holesCount).map((h) => h.par || null);
       }
     } catch (err) {
-      // Fall through to the default pattern below.
+      // Fall through: the user picks the pars.
     }
   }
-  return { pars: DEFAULT_HOLE_PATTERN.slice(offset, offset + holesCount), known: false };
+  return Array(holesCount).fill(null);
 }
 
 function sumFilled(scores, holeNumbers) {
@@ -67,15 +61,16 @@ const INITIAL_STATE = {
   selectedCourse: null,
   holesCount: null,
   nineSide: 'front',
-  pars: null,
+  // False when the user has to pick the par for at least one hole.
   parsKnown: false,
   loadingPars: false,
   scores: {},
   compositeToggleOpen: false,
   compositeFront: '',
   compositeBack: '',
-  // Advanced scorecard mode: `entries` (par, score, putts, fairway, green per
-  // hole — see utils/scorecardStats) takes the place of `scores`.
+  // `entries` (par, score, putts, fairway, green per hole — see
+  // utils/scorecardStats) holds every hole's par in both modes. In advanced
+  // mode it also takes the place of `scores`.
   advanced: false,
   entries: {},
 };
@@ -140,9 +135,9 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
 
   async function handleSelectHoles(holesCount) {
     patch({ holesCount, loadingPars: true, step: 'entry' });
-    const { pars, known } = await resolveHolePars(state.selectedCourse, holesCount, state.nineSide);
+    const pars = await resolveHolePars(state.selectedCourse, holesCount, state.nineSide);
     const holes = Array.from({ length: holesCount }, (_, i) => i + 1);
-    patch({ pars, parsKnown: known, entries: newEntries(holes, known ? pars : null), loadingPars: false });
+    patch({ parsKnown: pars.every(Boolean), entries: newEntries(holes, pars), loadingPars: false });
   }
 
   function handleScoreChange(hole, text) {
@@ -210,13 +205,13 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
   }
 
   async function handleSave() {
-    const { selectedCourse, holesCount, nineSide, pars, parsKnown, scores, compositeFront, compositeBack } = state;
+    const { selectedCourse, holesCount, nineSide, entries, scores, compositeFront, compositeBack } = state;
     const holeNumbers = Array.from({ length: holesCount }, (_, i) => i + 1);
 
-    const advancedRound = state.advanced ? roundFromEntries(state.entries, holeNumbers) : null;
+    const advancedRound = state.advanced ? roundFromEntries(entries, holeNumbers) : null;
     const holes =
       advancedRound?.holes ??
-      holeNumbers.map((hole, idx) => ({ hole, par: pars[idx], score: Number(scores[hole]) }));
+      holeNumbers.map((hole) => ({ hole, par: entries[hole].par, score: Number(scores[hole]) }));
     const front = holes.slice(0, 9);
     const back = holesCount === 18 ? holes.slice(9, 18) : undefined;
 
@@ -228,8 +223,8 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
       compositeFront: compositeFront.trim() || null,
       compositeBack: holesCount === 18 ? compositeBack.trim() || null : null,
       nineSide: holesCount === 9 ? nineSide : 'front',
-      // Advanced mode has every hole's par filled in or confirmed by the user.
-      parsKnown: advancedRound ? true : parsKnown,
+      // Every hole's par came from the API or was picked by the user.
+      parsKnown: true,
       ...(advancedRound ? { holeStats: advancedRound.holeStats } : {}),
     };
 
@@ -255,8 +250,14 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
   const allFilled =
     holeNumbers.length > 0 &&
     holeNumbers.every((h) =>
-      state.advanced ? isEntryComplete(state.entries[h]) : state.scores[h] && Number(state.scores[h]) > 0
+      state.advanced ? isEntryComplete(state.entries[h]) : state.entries[h]?.par && Number(state.scores[h]) > 0
     );
+  // Once every score is in, says what's still keeping a basic round from being
+  // saved (AdvancedHoleEntry has its own).
+  const missingPars =
+    !state.advanced && filledCount === holeNumbers.length
+      ? holeNumbers.filter((h) => !state.entries[h]?.par).length
+      : 0;
 
   return (
     <Modal
@@ -490,18 +491,17 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
                   </View>
                 </View>
 
+                {!state.parsKnown && (
+                  <Text style={styles.parNotice}>We don't have pars for this course, so pick one for each hole.</Text>
+                )}
+
                 {state.advanced ? (
-                  <>
-                    {!state.parsKnown && (
-                      <Text style={styles.parNotice}>We don't have pars for this course, so pick one for each hole.</Text>
-                    )}
-                    <AdvancedHoleEntry
-                      holeNumbers={holeNumbers}
-                      entries={state.entries}
-                      onChange={handleEntryChange}
-                      holeLabelStart={holeLabelStart}
-                    />
-                  </>
+                  <AdvancedHoleEntry
+                    holeNumbers={holeNumbers}
+                    entries={state.entries}
+                    onChange={handleEntryChange}
+                    holeLabelStart={holeLabelStart}
+                  />
                 ) : (
                   <ScrollView
                     ref={entryScrollRef}
@@ -526,6 +526,13 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
                         >
                           <Text style={styles.holeRowNumber}>Hole {holeLabelStart + hole - 1}</Text>
                           <View style={styles.holeRowControls}>
+                            {!state.parsKnown && (
+                              <ParPicker
+                                hole={holeLabelStart + hole - 1}
+                                value={state.entries[hole].par}
+                                onSelect={(par) => handleEntryChange(hole, { par })}
+                              />
+                            )}
                             <TextInput
                               ref={(node) => {
                                 scoreInputRefs.current[hole] = node;
@@ -557,6 +564,12 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
                     })}
                     <View style={{ height: 12 }} />
                   </ScrollView>
+                )}
+
+                {missingPars > 0 && (
+                  <Text style={styles.missingPars}>
+                    Pick a par for {missingPars} more {missingPars === 1 ? 'hole' : 'holes'}
+                  </Text>
                 )}
 
                 <View style={styles.totalsRow}>
@@ -632,6 +645,13 @@ const styles = StyleSheet.create({
     color: colors.lightBlue,
     fontSize: 13,
     marginBottom: 6,
+  },
+  missingPars: {
+    color: OVER_PAR_RED,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    paddingVertical: 8,
   },
   label: {
     color: colors.muted,

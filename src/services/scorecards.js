@@ -90,7 +90,7 @@ export async function getLatestScorecard(userId) {
 // `scorecard` comes from NewScorecardModal: { course, front, back?, ... }
 // where `course` is the selected search result ({id, name, city, state, lat, lng})
 // or a free-typed { id: null, name }. Scorecards are always created without a
-// photo — one can be attached afterward via the Add Photo button under the
+// photo — one can be attached afterward via the green plus on the
 // card, which uploads through `saveScorecardPhoto` below.
 export async function saveScorecard(userId, scorecard) {
   const holes = [...scorecard.front, ...(scorecard.back ?? [])];

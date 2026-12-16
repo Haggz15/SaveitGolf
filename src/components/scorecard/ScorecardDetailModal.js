@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 import ScorecardFlipCard from './ScorecardFlipCard';
-import ScorecardActions from './ScorecardActions';
 import PhotoLayoutToggle from './PhotoLayoutToggle';
 import WebPhotoCropModal from './WebPhotoCropModal';
 import PhotoCropModal from './PhotoCropModal';
@@ -53,14 +52,14 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
   const prevPhotoPositionRef = useRef(photoPosition);
   // Native only: PhotoCropModal, opened from the photo's Crop Photo action.
   const [showCrop, setShowCrop] = useState(false);
-  // Change / Crop / Remove Photo sheet, opened by the Photo button.
+  // Change / Crop / Remove Photo sheet, opened by tapping the attached photo.
   const [showPhotoActions, setShowPhotoActions] = useState(false);
   // 'side' or 'behind' (Fix 2/5) — initialized from the scorecard's saved
   // preference and reset whenever a different scorecard is opened.
   const [photoLayout, setPhotoLayout] = useState('behind');
   // True while a just-picked photo is uploading to Supabase storage in the
   // background — the picked photo is already showing locally (see
-  // applyPickedPhoto), this just puts "Uploading…" on the Photo button.
+  // applyPickedPhoto), this just drives a small "Uploading…" indicator.
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [showEditScore, setShowEditScore] = useState(false);
@@ -116,7 +115,7 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     }
   }
 
-  // Toggle handler for the Below/Behind pills (Fix 2) — updates the card
+  // Toggle handler for the Side/Behind pills (Fix 2) — updates the card
   // instantly for anyone viewing, but only persists (Fix 5) when the
   // viewer owns this scorecard (a non-owner's update would fail the
   // scorecards RLS policy anyway).
@@ -178,11 +177,16 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     setRepositioningWeb(false);
   }
 
-  // Add Photo opens the picker; once there's a photo the button offers
-  // Change / Crop / Remove instead.
-  function handlePhotoButton() {
+  // Tapping the attached photo offers Change / Crop / Remove Photo.
+  function handlePhotoPress() {
     if (photoUri) setShowPhotoActions(true);
-    else handlePickPhoto();
+  }
+
+  // The card's ‹ button: takes the photo off the card for now, without
+  // deleting the saved one (Remove Photo does that).
+  function handleHidePhoto() {
+    setPhotoUri(null);
+    setPhotoPosition({ x: 50, y: 50 });
   }
 
   // Takes the photo off the card straight away, putting it back if the save
@@ -298,12 +302,11 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
               photoUri={photoUri}
               photoLayout={photoLayout}
               photoPosition={photoPosition}
-            />
-            <ScorecardActions
-              hasPhoto={Boolean(photoUri)}
-              photoStatus={uploadingPhoto ? 'Uploading…' : null}
-              onPhoto={isOwner ? handlePhotoButton : undefined}
-              onEdit={isOwner ? () => setShowEditScore(true) : undefined}
+              onRequestPhoto={isOwner ? handlePhotoPress : undefined}
+              onRemovePhoto={handleHidePhoto}
+              onAddPhoto={isOwner ? handlePickPhoto : savedPhotoUrl ? () => {} : undefined}
+              onEditScore={isOwner && scorecard.id ? () => setShowEditScore(true) : undefined}
+              uploadLabel={uploadingPhoto ? 'Uploading…' : null}
               onShare={() => setShowShareModal(true)}
             />
           </ScrollView>

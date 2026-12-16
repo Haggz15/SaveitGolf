@@ -3,8 +3,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 
-// Bottom action sheet shown when the owner taps Photo under a scorecard that
-// has one: Change Photo (re-open the picker), Crop Photo (crop tool) or
+// Bottom action sheet shown when the owner taps a scorecard's attached
+// photo: Change Photo (re-open the picker), Crop Photo (crop tool) or
 // Remove Photo. A
 // plain Modal rather than ActionSheetIOS/Alert so it looks the same on
 // iOS, Android and web (react-native-web's Alert has no buttons).

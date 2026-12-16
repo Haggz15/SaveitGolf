@@ -43,12 +43,12 @@ async function openApp(name, url) {
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert(`Couldn't open ${name}`, 'Your story image is saved in your photos.');
+    Alert.alert(`Couldn't open ${name}`, 'Your story is saved in your photos.');
   }
 }
 
-function showStorySaved() {
-  Alert.alert('Saved to Camera Roll', 'Your story image is ready to post.', [
+function showStorySaved(message) {
+  Alert.alert('Saved to Camera Roll', message, [
     { text: 'Open Instagram', onPress: () => openApp('Instagram', 'instagram://story-camera') },
     { text: 'Open TikTok', onPress: () => openApp('TikTok', 'tiktok://') },
     { text: 'Not Now', style: 'cancel' },
@@ -72,7 +72,8 @@ function ShareOption({ icon, title, subtitle, onPress, busy, disabled }) {
 }
 
 // Share Scorecard: Story saves the front on a 9:16 background to the camera
-// roll and offers to open Instagram or TikTok, Front or Back opens the system
+// roll and offers to open Instagram or TikTok, Story: Front & Back does the same
+// with both sides as separate 9:16 images, Front or Back opens the system
 // share sheet with that side as a 4:5 image, and Both saves the two sides to
 // the camera roll as separate 4:5 images. On web every option downloads
 // instead, and `onMessage` gets a Toast message saying so.
@@ -124,7 +125,24 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
         return;
       }
       await saveLocalUriToLibrary(uri);
-      closeThen(showStorySaved);
+      closeThen(() => showStorySaved('Your story image is ready to post.'));
+    });
+  }
+
+  function saveStoryBoth() {
+    run('storyBoth', async () => {
+      const front = await exportRef.current.capture('front', { story: true });
+      const back = await exportRef.current.capture('back', { story: true });
+      if (IS_WEB) {
+        downloadWeb(front, 'SaveitGolf-Scorecard-Story-front.jpg');
+        downloadWeb(back, 'SaveitGolf-Scorecard-Story-back.jpg');
+        onClose();
+        onMessage({ text: 'Both story images saved to Downloads', type: 'success' });
+        return;
+      }
+      await saveLocalUriToLibrary(front);
+      await saveLocalUriToLibrary(back);
+      closeThen(() => showStorySaved('The front and back are saved as two story images, ready to post.'));
     });
   }
 
@@ -189,9 +207,17 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
             <ShareOption
               icon="phone-portrait-outline"
               title="Story"
-              subtitle={`Saves a full-screen image${IS_WEB ? '' : ' to your camera roll'}`}
+              subtitle={`Saves the front full screen${IS_WEB ? '' : ' to your camera roll'}`}
               onPress={saveStory}
               busy={busy === 'story'}
+              disabled={disabled}
+            />
+            <ShareOption
+              icon="albums-outline"
+              title="Story: Front & Back"
+              subtitle={`Saves two full-screen images${IS_WEB ? '' : ' to your camera roll'}`}
+              onPress={saveStoryBoth}
+              busy={busy === 'storyBoth'}
               disabled={disabled}
             />
             <ShareOption
@@ -213,7 +239,7 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
             <ShareOption
               icon="copy-outline"
               title="Both"
-              subtitle={`Saves two images${IS_WEB ? '' : ' to your camera roll'} for a swipe carousel`}
+              subtitle={`Saves two feed images${IS_WEB ? '' : ' to your camera roll'} for a swipe carousel`}
               onPress={saveBoth}
               busy={busy === 'both'}
               disabled={disabled}

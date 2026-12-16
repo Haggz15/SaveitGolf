@@ -15,7 +15,6 @@ import NewScorecardModal from '../components/scorecard/NewScorecardModal';
 import PastScorecardsList from '../components/scorecard/PastScorecardsList';
 import ScorecardDetailModal from '../components/scorecard/ScorecardDetailModal';
 import ScorecardFlipCard from '../components/scorecard/ScorecardFlipCard';
-import ScorecardActions from '../components/scorecard/ScorecardActions';
 import PhotoLayoutToggle from '../components/scorecard/PhotoLayoutToggle';
 import ShareOptionsModal from '../components/scorecard/ShareOptionsModal';
 import WebPhotoCropModal from '../components/scorecard/WebPhotoCropModal';
@@ -61,7 +60,7 @@ export default function ScorecardScreen() {
   const prevPhotoPositionRef = useRef(photoPosition);
   // Native only: PhotoCropModal, opened from the photo's Crop Photo action.
   const [showCrop, setShowCrop] = useState(false);
-  // Change / Crop / Remove Photo sheet, opened by the Photo button.
+  // Change / Crop / Remove Photo sheet, opened by tapping the attached photo.
   const [showPhotoActions, setShowPhotoActions] = useState(false);
   // 'side' or 'behind' (Fix 2/5) — which layout ScorecardCard renders the
   // attached photo with. Initialized from whatever the active scorecard has
@@ -70,10 +69,10 @@ export default function ScorecardScreen() {
   const [photoLayout, setPhotoLayout] = useState(mockScorecard.photoLayout || 'behind');
   // True while a just-picked photo is uploading to Supabase storage in the
   // background — the picked photo is already showing locally (see
-  // applyPickedPhoto), this just puts "Uploading…" on the Photo button so
+  // applyPickedPhoto), this just drives a small "Uploading…" indicator so
   // the user knows it hasn't been saved yet.
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  // The Photo button's label while uploadingPhoto is true — flips
+  // The uploading indicator's label while uploadingPhoto is true — flips
   // from 'Optimizing…' to 'Uploading…' partway through applyPickedPhoto.
   const [photoUploadLabel, setPhotoUploadLabel] = useState('Uploading…');
   const [activeScorecard, setActiveScorecard] = useState(mockScorecard);
@@ -223,7 +222,7 @@ export default function ScorecardScreen() {
     }
   }
 
-  // Toggle handler for the Below/Behind pills (Fix 2) — updates the card
+  // Toggle handler for the Side/Behind pills (Fix 2) — updates the card
   // instantly and persists the choice on the scorecard row (Fix 5) so it's
   // applied automatically the next time this scorecard loads.
   function handlePhotoLayoutChange(layout) {
@@ -289,11 +288,16 @@ export default function ScorecardScreen() {
   // earlier crop, so the frame can always be widened again.
   const cropSourceUri = activeScorecard.originalPhotoUrl || activeScorecard.photoUrl || photoUri;
 
-  // Add Photo opens the picker; once there's a photo the button offers
-  // Change / Crop / Remove instead.
-  function handlePhotoButton() {
+  // Tapping the attached photo offers Change / Crop / Remove Photo.
+  function handlePhotoPress() {
     if (photoUri) setShowPhotoActions(true);
-    else handlePickPhoto();
+  }
+
+  // The card's ‹ button: takes the photo off the card for now, without
+  // deleting the saved one (Remove Photo does that).
+  function handleHidePhoto() {
+    setPhotoUri(null);
+    setPhotoPosition({ x: 50, y: 50 });
   }
 
   // Takes the photo off the card straight away, putting it back if the save
@@ -409,12 +413,11 @@ export default function ScorecardScreen() {
           photoUri={photoUri}
           photoLayout={photoLayout}
           photoPosition={photoPosition}
-        />
-        <ScorecardActions
-          hasPhoto={Boolean(photoUri)}
-          photoStatus={uploadingPhoto ? photoUploadLabel : null}
-          onPhoto={handlePhotoButton}
-          onEdit={activeScorecard.id ? () => setShowEditScore(true) : undefined}
+          onRequestPhoto={handlePhotoPress}
+          onRemovePhoto={handleHidePhoto}
+          onAddPhoto={handlePickPhoto}
+          onEditScore={activeScorecard.id ? () => setShowEditScore(true) : undefined}
+          uploadLabel={uploadingPhoto ? photoUploadLabel : null}
           onShare={() => setShowShareModal(true)}
         />
 

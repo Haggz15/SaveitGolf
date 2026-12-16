@@ -49,8 +49,8 @@ export function isEntryComplete(entry) {
   return Boolean(entry?.par && toCount(entry.score) > 0 && !entryError(entry));
 }
 
-// Blank entries for a new round; `pars` is null when the course's real pars
-// aren't known, so the user has to fill them in.
+// Blank entries for a new round; a par is null where the course's real one
+// isn't known, so the user has to fill it in.
 export function newEntries(holeNumbers, pars) {
   return Object.fromEntries(holeNumbers.map((hole, i) => [hole, { ...EMPTY_ENTRY, par: pars?.[i] ?? null }]));
 }

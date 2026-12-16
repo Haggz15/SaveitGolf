@@ -32,27 +32,38 @@ export function AdvancedToggle({ value, onChange, disabled }) {
   );
 }
 
+function Chips({ label, options, value, onSelect }) {
+  return (
+    <View style={styles.chips}>
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <TouchableOpacity
+            key={option.label}
+            style={[styles.chip, selected && styles.chipSelected]}
+            onPress={() => onSelect(option.value)}
+            activeOpacity={0.8}
+            accessibilityLabel={`${label} ${option.label}`}
+            accessibilityState={{ selected }}
+          >
+            <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{option.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+// Par 3 / 4 / 5 on its own, for the basic hole list.
+export function ParPicker({ hole, value, onSelect }) {
+  return <Chips label={`Hole ${hole} par`} options={PARS} value={value} onSelect={onSelect} />;
+}
+
 function ChipField({ label, options, value, onSelect }) {
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={styles.chips}>
-        {options.map((option) => {
-          const selected = value === option.value;
-          return (
-            <TouchableOpacity
-              key={option.label}
-              style={[styles.chip, selected && styles.chipSelected]}
-              onPress={() => onSelect(option.value)}
-              activeOpacity={0.8}
-              accessibilityLabel={`${label} ${option.label}`}
-              accessibilityState={{ selected }}
-            >
-              <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{option.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <Chips label={label} options={options} value={value} onSelect={onSelect} />
     </View>
   );
 }
