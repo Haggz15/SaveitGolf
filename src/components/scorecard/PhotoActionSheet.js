@@ -3,11 +3,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 
-// Bottom action sheet shown when the owner taps a scorecard's attached
-// photo: Change Photo (re-open the picker) or Crop Photo (crop tool). A
+// Bottom action sheet shown when the owner taps Photo under a scorecard that
+// has one: Change Photo (re-open the picker), Crop Photo (crop tool) or
+// Remove Photo. A
 // plain Modal rather than ActionSheetIOS/Alert so it looks the same on
 // iOS, Android and web (react-native-web's Alert has no buttons).
-export default function PhotoActionSheet({ visible, onChangePhoto, onCropPhoto, onClose }) {
+export default function PhotoActionSheet({ visible, onChangePhoto, onCropPhoto, onRemovePhoto, onClose }) {
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -21,6 +22,11 @@ export default function PhotoActionSheet({ visible, onChangePhoto, onCropPhoto, 
           <TouchableOpacity style={styles.option} onPress={onCropPhoto} activeOpacity={0.7}>
             <Ionicons name="crop-outline" size={20} color={colors.white} />
             <Text style={styles.optionText}>Crop Photo</Text>
+          </TouchableOpacity>
+          <View style={styles.separator} />
+          <TouchableOpacity style={styles.option} onPress={onRemovePhoto} activeOpacity={0.7}>
+            <Ionicons name="trash-outline" size={20} color={colors.white} />
+            <Text style={styles.optionText}>Remove Photo</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.cancel} onPress={onClose} activeOpacity={0.7}>
             <Text style={styles.cancelText}>Cancel</Text>

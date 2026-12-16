@@ -1528,3 +1528,13 @@ drop trigger if exists reposts_count_after_delete on public.reposts;
 create trigger reposts_count_after_delete
   after delete on public.reposts
   for each row execute function public.handle_reposts_count_change();
+
+-- Advanced scorecard mode (src/components/scorecard/AdvancedHoleEntry.js).
+-- advanced_mode is the round's on/off switch; hole_stats holds one object per
+-- hole, any value of which can be null when it wasn't recorded:
+--   [{ "hole": 1, "putts": 2, "fairwayHit": true, "gir": false }, ...]
+-- Kept on the scorecard row so the round and its stats save together and the
+-- scorecards RLS policies above cover them. Older rows read as basic rounds.
+-- The optional card photo is the existing photo_url / original_photo_url.
+alter table public.scorecards add column if not exists advanced_mode boolean not null default false;
+alter table public.scorecards add column if not exists hole_stats jsonb;

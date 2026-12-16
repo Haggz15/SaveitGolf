@@ -3,10 +3,7 @@ import colors from '../../theme/colors';
 
 // Two pill buttons ("Side" / "Behind") shown above the scorecard card once a
 // photo is attached (Fix 2) — picks which of ScorecardCard's two photo
-// layouts is rendered. Hidden entirely by the caller when there's no photo,
-// and during a share capture via `hidden` (it always lives outside the
-// captured card element already, so this is just for a clean fade rather
-// than strictly necessary for the exported image).
+// layouts is rendered. The caller hides it when there's no photo.
 export default function PhotoLayoutToggle({ layout, onChange, hidden }) {
   if (hidden) return null;
 

@@ -35,7 +35,7 @@ import { US_INITIAL_REGION } from '../hooks/useCourseMapData';
 import { useAuth } from '../context/AuthContext';
 import { PinPreviewMap } from '../components/map/CoursePinMaps';
 import CoursePinPlacementModal from '../components/map/CoursePinPlacementModal';
-import ScorecardCard from '../components/scorecard/ScorecardCard';
+import ScorecardFlipCard from '../components/scorecard/ScorecardFlipCard';
 
 const TABS = ['All Posts', 'Hole by Hole', 'Scorecards'];
 
@@ -257,7 +257,7 @@ function ScorecardViewer({ entry, onClose }) {
       <TouchableOpacity style={styles.scorecardViewerBackdrop} activeOpacity={1} onPress={onClose}>
         {entry && (
           <View style={styles.scorecardViewerCard} onStartShouldSetResponder={() => true}>
-            <ScorecardCard scorecard={entry.scorecard} fullName={entry.name} />
+            <ScorecardFlipCard scorecard={entry.scorecard} fullName={entry.name} />
             <TouchableOpacity style={styles.scorecardViewerClose} onPress={onClose} activeOpacity={0.8}>
               <Text style={styles.scorecardViewerCloseText}>Close</Text>
             </TouchableOpacity>

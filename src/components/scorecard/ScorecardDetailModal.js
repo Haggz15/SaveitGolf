@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, StyleSheet, Platform, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import ViewShot from 'react-native-view-shot';
 import colors from '../../theme/colors';
-import ScorecardCard from './ScorecardCard';
+import ScorecardFlipCard from './ScorecardFlipCard';
+import ScorecardActions from './ScorecardActions';
 import PhotoLayoutToggle from './PhotoLayoutToggle';
 import WebPhotoCropModal from './WebPhotoCropModal';
 import PhotoCropModal from './PhotoCropModal';
@@ -12,30 +12,26 @@ import PhotoActionSheet from './PhotoActionSheet';
 import EditScoreModal from './EditScoreModal';
 import ShareOptionsModal from './ShareOptionsModal';
 import Toast from '../Toast';
-import { saveScorecardPhoto, setScorecardPhotoUrl, updateScorecardPhotoLayout } from '../../services/scorecards';
+import {
+  removeScorecardPhoto,
+  saveScorecardPhoto,
+  setScorecardPhotoUrl,
+  updateScorecardPhotoLayout,
+} from '../../services/scorecards';
 import { compressImage } from '../../utils/imageCompression';
 import { useAuth } from '../../context/AuthContext';
-import { saveLocalUriToLibrary, showPhotoPermissionAlert } from '../../utils/saveMedia';
-
-const CAPTURE_ID = 'scorecard-detail-card';
 
 // Full view of a single past scorecard, opened from PastScorecardsList.
 // Matches the pageSheet convention used by NewScorecardModal /
 // CourseRankingModal. Auto-shows the scorecard's saved photo_url on open
-// (Fix 2) — same as the live Scorecard screen — instead of hiding it behind
-// the green plus. Adding or changing a photo is restricted to the
+// (Fix 2) — same as the live Scorecard screen. Adding or changing a photo is restricted to the
 // scorecard's own owner; viewing someone else's scorecard is otherwise
 // fully read-only except for the Share button, which is always available.
-// `onScorecardUpdated` gets the scorecard back after its owner edits the score.
-export default function ScorecardDetailModal({ visible, scorecard, fullName, onClose, onScorecardUpdated }) {
+// `onScorecardUpdated` gets the scorecard back after its owner edits the score;
+// `onPhotoRemoved` gets its id after they take its photo off.
+export default function ScorecardDetailModal({ visible, scorecard, fullName, onClose, onScorecardUpdated, onPhotoRemoved }) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const shareCardRef = useRef(null);
-  const [isSharing, setIsSharing] = useState(false);
-  // True while a share capture is in flight — hides the green plus / revert
-  // arrow (Fix 2/3) so neither ends up in the captured image.
-  const [hideShareExtras, setHideShareExtras] = useState(false);
-  const [shareImageUri, setShareImageUri] = useState(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [photoUri, setPhotoUri] = useState(null);
   const [savedPhotoUrl, setSavedPhotoUrl] = useState(null);
@@ -57,14 +53,14 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
   const prevPhotoPositionRef = useRef(photoPosition);
   // Native only: PhotoCropModal, opened from the photo's Crop Photo action.
   const [showCrop, setShowCrop] = useState(false);
-  // Change Photo / Crop Photo sheet, opened by tapping the attached photo.
+  // Change / Crop / Remove Photo sheet, opened by the Photo button.
   const [showPhotoActions, setShowPhotoActions] = useState(false);
   // 'side' or 'behind' (Fix 2/5) — initialized from the scorecard's saved
   // preference and reset whenever a different scorecard is opened.
   const [photoLayout, setPhotoLayout] = useState('behind');
   // True while a just-picked photo is uploading to Supabase storage in the
   // background — the picked photo is already showing locally (see
-  // applyPickedPhoto), this just drives a small "Uploading…" indicator.
+  // applyPickedPhoto), this just puts "Uploading…" on the Photo button.
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [showEditScore, setShowEditScore] = useState(false);
@@ -182,9 +178,31 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     setRepositioningWeb(false);
   }
 
-  // Tapping the attached photo offers Change Photo / Crop Photo.
-  function handlePhotoPress() {
+  // Add Photo opens the picker; once there's a photo the button offers
+  // Change / Crop / Remove instead.
+  function handlePhotoButton() {
     if (photoUri) setShowPhotoActions(true);
+    else handlePickPhoto();
+  }
+
+  // Takes the photo off the card straight away, putting it back if the save
+  // fails.
+  async function handleRemovePhotoAction() {
+    setShowPhotoActions(false);
+    setPhotoUri(null);
+    setPhotoPosition({ x: 50, y: 50 });
+    setSavedPhotoUrl(null);
+    setSavedOriginalUrl(null);
+    try {
+      await removeScorecardPhoto(scorecard.id);
+      onPhotoRemoved?.(scorecard.id);
+    } catch (err) {
+      console.error('Failed to remove scorecard photo:', err);
+      setPhotoUri(savedPhotoUrl);
+      setSavedPhotoUrl(savedPhotoUrl);
+      setSavedOriginalUrl(savedOriginalUrl);
+      Alert.alert('Something went wrong', 'Could not remove your photo. Please try again.');
+    }
   }
 
   function handleChangePhotoAction() {
@@ -226,7 +244,7 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
       }
 
       // No OS crop step: the full photo is stored as the scorecard's
-      // original so Crop Photo (tap the photo) can always crop from — and
+      // original so Crop Photo can always crop from — and
       // widen back to — the whole frame. quality stays at 1 (no
       // compression) to avoid graininess in the exported share image, and
       // exif is skipped since it's never used.
@@ -253,139 +271,6 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     }
   }
 
-  // The green plus beside the totals row only ever needs to open the picker
-  // now — the photo itself auto-shows once saved (Fix 2), so there's no
-  // "reveal" case left to handle, and the button is owner-only.
-  function handleAddPhotoPress() {
-    if (isOwner) handlePickPhoto();
-  }
-
-  async function handleShare() {
-    if (Platform.OS === 'web') {
-      try {
-        setIsSharing(true);
-        setHideShareExtras(true);
-        // Let the hide re-render actually commit to the DOM before reading
-        // it — otherwise html2canvas can grab a frame from just before the
-        // buttons disappear.
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-
-        if (photoUri) {
-          await new Promise((resolve) => {
-            const img = new window.Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = resolve;
-            img.onerror = resolve;
-            img.src = photoUri;
-          });
-        }
-
-        // Required lazily: a browser-DOM library, not meaningful (and not
-        // necessarily safe to even load) on native.
-        const html2canvas = require('html2canvas');
-        const node = document.getElementById(CAPTURE_ID);
-        const canvas = await html2canvas(node, {
-          backgroundColor: colors.navy,
-          scale: 4,
-          useCORS: true,
-          allowTaint: true,
-          logging: false,
-          imageTimeout: 15000,
-        });
-        setHideShareExtras(false);
-
-        canvas.toBlob((blob) => {
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = 'SaveitGolf-Scorecard.jpg';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          URL.revokeObjectURL(url);
-          setIsSharing(false);
-          setToastMessage({ text: 'Scorecard saved to Downloads', type: 'success' });
-        }, 'image/jpeg', 0.92);
-      } catch (err) {
-        setHideShareExtras(false);
-        setIsSharing(false);
-        Alert.alert('Something went wrong', 'Could not export your scorecard. Please try again.');
-      }
-      return;
-    }
-
-    try {
-      setIsSharing(true);
-      const uri = await captureScorecard();
-      setShareImageUri(uri);
-      setShowShareModal(true);
-    } catch (err) {
-      console.error('Capture error:', err);
-      Alert.alert('Something went wrong', 'Could not capture your scorecard. Please try again.');
-    } finally {
-      setIsSharing(false);
-    }
-  }
-
-  // Native only — mirrors ScorecardScreen's captureScorecard.
-  async function captureScorecard() {
-    setHideShareExtras(true);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    try {
-      return await shareCardRef.current.capture();
-    } finally {
-      setHideShareExtras(false);
-    }
-  }
-
-  async function handleSaveToPhotos() {
-    try {
-      console.log('=== SAVE TO PHOTOS START (ScorecardDetailModal) ===');
-      console.log('Platform:', Platform.OS);
-      console.log('shareImageUri:', shareImageUri);
-
-      try {
-        await saveLocalUriToLibrary(shareImageUri);
-      } catch (err) {
-        if (err.message !== 'PERMISSION_DENIED') throw err;
-        showPhotoPermissionAlert();
-        return;
-      }
-      setShowShareModal(false);
-      setToastMessage({ text: 'Scorecard saved to Camera Roll', type: 'success' });
-    } catch (err) {
-      console.error('=== SAVE TO PHOTOS ERROR (ScorecardDetailModal) ===');
-      console.error('Error message:', err.message);
-      console.error('Error code:', err.code);
-      console.error('Full error:', JSON.stringify(err));
-      Alert.alert('Something went wrong', `Could not save your scorecard.\n\n${err.message}`);
-    }
-  }
-
-  // Hands the image to the native iOS share sheet — AirDrop, Messages,
-  // Instagram, etc. all show up there as the user's own choice.
-  // ShareOptionsModal only calls this once its own sheet has fully
-  // dismissed, so iOS has nothing in the way of presenting the share sheet.
-  async function handleShareNative() {
-    try {
-      const Sharing = require('expo-sharing');
-      if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
-        return;
-      }
-      // Re-capture if the earlier capture came back empty — ViewShot writes
-      // its PNG into the app's temp/cache directory either way.
-      const uri = shareImageUri || (await captureScorecard());
-      if (!uri) throw new Error('No scorecard image was captured.');
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Share Scorecard' });
-    } catch (err) {
-      console.error('Share error:', err);
-      Alert.alert('Something went wrong', `Could not share your scorecard.\n\n${err.message}`);
-    }
-  }
-
-  const hasPhoto = Boolean(photoUri);
-
   return (
     <Modal
       visible={visible}
@@ -404,55 +289,23 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
 
         {scorecard && (
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <PhotoLayoutToggle layout={photoLayout} onChange={handlePhotoLayoutChange} hidden={!photoUri || hideShareExtras} />
+            <PhotoLayoutToggle layout={photoLayout} onChange={handlePhotoLayoutChange} hidden={!photoUri} />
 
-            <View style={styles.cardWrapper}>
-              <ViewShot ref={shareCardRef} options={{ format: 'png', quality: 1 }}>
-                <ScorecardCard
-                  scorecard={scorecard}
-                  fullName={fullName}
-                  photoUri={photoUri}
-                  photoLayout={photoLayout}
-                  photoPosition={photoPosition}
-                  onRequestPhoto={isOwner ? handlePhotoPress : undefined}
-                  onRemovePhoto={() => {
-                    setPhotoUri(null);
-                    setPhotoPosition({ x: 50, y: 50 });
-                  }}
-                  onAddPhoto={savedPhotoUrl || isOwner ? handleAddPhotoPress : undefined}
-                  onEditScore={isOwner && scorecard?.id ? () => setShowEditScore(true) : undefined}
-                  hideShareExtras={hideShareExtras}
-                  captureId={CAPTURE_ID}
-                />
-              </ViewShot>
-
-              {uploadingPhoto && (
-                <View style={styles.uploadingPill}>
-                  <ActivityIndicator size="small" color={colors.white} />
-                  <Text style={styles.uploadingPillText}>Uploading…</Text>
-                </View>
-              )}
-
-              {/* Always visible (Fix 2) — sits below the card's own top-right
-                  remove-photo button once a photo is showing in the "behind"
-                  layout so the two don't overlap, same as ScorecardScreen. */}
-              <View
-                style={[
-                  styles.topRightButtons,
-                  hasPhoto && photoLayout === 'behind' && styles.topRightButtonsBelowPhoto,
-                ]}
-              >
-                <TouchableOpacity
-                  style={styles.shareButton}
-                  onPress={handleShare}
-                  disabled={isSharing}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="share-outline" size={13} color={colors.white} />
-                  <Text style={styles.shareButtonText}>{isSharing ? 'Saving…' : 'Share'}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+            <ScorecardFlipCard
+              key={scorecard.id}
+              scorecard={scorecard}
+              fullName={fullName}
+              photoUri={photoUri}
+              photoLayout={photoLayout}
+              photoPosition={photoPosition}
+            />
+            <ScorecardActions
+              hasPhoto={Boolean(photoUri)}
+              photoStatus={uploadingPhoto ? 'Uploading…' : null}
+              onPhoto={isOwner ? handlePhotoButton : undefined}
+              onEdit={isOwner ? () => setShowEditScore(true) : undefined}
+              onShare={() => setShowShareModal(true)}
+            />
           </ScrollView>
         )}
       </View>
@@ -460,8 +313,12 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
       <ShareOptionsModal
         visible={showShareModal}
         onClose={() => setShowShareModal(false)}
-        onSaveToPhotos={handleSaveToPhotos}
-        onShare={handleShareNative}
+        onMessage={setToastMessage}
+        scorecard={scorecard}
+        fullName={fullName}
+        photoUri={photoUri}
+        photoLayout={photoLayout}
+        photoPosition={photoPosition}
       />
 
       <Toast
@@ -495,6 +352,7 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
         visible={showPhotoActions}
         onChangePhoto={handleChangePhotoAction}
         onCropPhoto={handleCropPhotoAction}
+        onRemovePhoto={handleRemovePhotoAction}
         onClose={() => setShowPhotoActions(false)}
       />
 
@@ -537,60 +395,5 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 40,
-  },
-  cardWrapper: {
-    backgroundColor: colors.navyLight,
-    borderRadius: 16,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  // Sits at the card's top-left so it doesn't collide with the card's own
-  // top-right remove-photo button (Option 3) once a photo is showing.
-  uploadingPill: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(13,31,60,0.9)',
-    borderRadius: 20,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-  },
-  uploadingPillText: {
-    color: colors.white,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  // Overlaid on top of the card (a sibling of the ViewShot-wrapped content,
-  // not a child of it) so it never shows up in the captured/saved image.
-  topRightButtons: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  // The card's own remove-photo button sits at top:10/right:10 inside the
-  // card itself once a photo is showing — drop this row down below it so
-  // the two don't overlap.
-  topRightButtonsBelowPhoto: {
-    top: 46,
-  },
-  shareButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.red,
-    borderRadius: 20,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-  },
-  shareButtonText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

@@ -54,6 +54,11 @@ function mapRow(row) {
     // photo uses on the card — defaults to "behind" for any row saved
     // before this column existed.
     photoLayout: row.photo_layout ?? 'behind',
+    // Advanced scorecard mode and its per-hole [{ hole, putts, fairwayHit,
+    // gir }], any of which can be null. Rows saved before these columns
+    // existed read as a basic scorecard.
+    advancedMode: row.advanced_mode ?? false,
+    holeStats: Array.isArray(row.hole_stats) ? row.hole_stats : null,
   };
 }
 
@@ -85,8 +90,8 @@ export async function getLatestScorecard(userId) {
 // `scorecard` comes from NewScorecardModal: { course, front, back?, ... }
 // where `course` is the selected search result ({id, name, city, state, lat, lng})
 // or a free-typed { id: null, name }. Scorecards are always created without a
-// photo — one can be attached afterward via the Scorecard screen's green
-// plus button, which uploads through `saveScorecardPhoto` below.
+// photo — one can be attached afterward via the Add Photo button under the
+// card, which uploads through `saveScorecardPhoto` below.
 export async function saveScorecard(userId, scorecard) {
   const holes = [...scorecard.front, ...(scorecard.back ?? [])];
   const totalScore = holes.reduce((sum, h) => sum + h.score, 0);
@@ -117,6 +122,9 @@ export async function saveScorecard(userId, scorecard) {
       nine_side: scorecard.nineSide ?? 'front',
       pars_known: scorecard.parsKnown ?? scorecard.course?.id != null,
       photo_layout: 'behind',
+      // Only sent for an advanced round, so a basic one still saves on a
+      // database without these columns yet.
+      ...(scorecard.holeStats ? { advanced_mode: true, hole_stats: scorecard.holeStats } : {}),
     })
     .select()
     .single();
@@ -135,10 +143,40 @@ export async function deleteScorecard(scorecardId) {
 
 // Saves the owner's Edit Score overrides — total strokes and the course
 // par the +/- is measured against. Returns the updated, mapped scorecard.
-export async function updateScorecardScore(scorecardId, { manualTotal, manualPar }) {
+// `turnOffAdvanced` switches an advanced round back to a basic one; its
+// per-hole stats stay on the row in case it's switched on again.
+export async function updateScorecardScore(scorecardId, { manualTotal, manualPar, turnOffAdvanced = false }) {
   const { data, error } = await supabase
     .from('scorecards')
-    .update({ manual_total: manualTotal, manual_par: manualPar })
+    .update({
+      manual_total: manualTotal,
+      manual_par: manualPar,
+      ...(turnOffAdvanced ? { advanced_mode: false } : {}),
+    })
+    .eq('id', scorecardId)
+    .select()
+    .single();
+  if (error) throw error;
+  return mapRow(data);
+}
+
+// Saves an advanced hole-by-hole edit. The totals come from the holes, so any
+// earlier manual override is cleared, and the pars were confirmed by the
+// owner, so they count as known. Returns the updated, mapped scorecard.
+export async function updateScorecardHoles(scorecardId, { holes, holeStats }) {
+  const { data, error } = await supabase
+    .from('scorecards')
+    .update({
+      holes,
+      hole_stats: holeStats,
+      advanced_mode: true,
+      total_score: holes.reduce((sum, h) => sum + h.score, 0),
+      total_par: holes.reduce((sum, h) => sum + h.par, 0),
+      pars: JSON.stringify(holes.map((h) => h.par)),
+      pars_known: true,
+      manual_total: null,
+      manual_par: null,
+    })
     .eq('id', scorecardId)
     .select()
     .single();
@@ -216,6 +254,16 @@ function isMissingColumnError(error) {
 // the original after a native crop) — nothing to upload.
 export async function setScorecardPhotoUrl(scorecardId, photoUrl) {
   const { error } = await supabase.from('scorecards').update({ photo_url: photoUrl }).eq('id', scorecardId);
+  if (error) throw error;
+}
+
+// Takes the photo off a scorecard, so the card goes back to its default
+// background.
+export async function removeScorecardPhoto(scorecardId) {
+  const { error } = await supabase
+    .from('scorecards')
+    .update({ photo_url: null, original_photo_url: null })
+    .eq('id', scorecardId);
   if (error) throw error;
 }
 

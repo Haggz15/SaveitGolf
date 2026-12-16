@@ -48,6 +48,7 @@ export default function UserScorecardsScreen({ route, navigation }) {
         scorecard={detailScorecard}
         fullName={displayName}
         onClose={() => setDetailScorecard(null)}
+        onPhotoRemoved={() => setListKey((k) => k + 1)}
         onScorecardUpdated={(updated) => {
           setDetailScorecard((prev) => (prev ? { ...prev, ...updated } : prev));
           setListKey((k) => k + 1);

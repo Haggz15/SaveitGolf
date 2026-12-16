@@ -17,6 +17,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
+import AdvancedHoleEntry, { AdvancedToggle } from './AdvancedHoleEntry';
+import { isEntryComplete, newEntries, roundFromEntries } from '../../utils/scorecardStats';
 import { dedupeCourseResults, searchCourses, getCourseById } from '../../services/golfCourseApi';
 
 // Typical 18-hole par distribution, used as a fallback whenever the selected
@@ -39,7 +41,9 @@ async function resolveHolePars(course, holesCount, nineSide) {
       const primaryTee = full.tees?.male?.[0] ?? full.tees?.female?.[0];
       const holes = primaryTee?.holes;
       if (holes && holes.length >= offset + holesCount) {
-        return { pars: holes.slice(offset, offset + holesCount).map((h) => h.par ?? 4), known: true };
+        const played = holes.slice(offset, offset + holesCount);
+        // A hole the API has no par for is a guess too.
+        return { pars: played.map((h) => h.par || 4), known: played.every((h) => h.par > 0) };
       }
     } catch (err) {
       // Fall through to the default pattern below.
@@ -70,6 +74,10 @@ const INITIAL_STATE = {
   compositeToggleOpen: false,
   compositeFront: '',
   compositeBack: '',
+  // Advanced scorecard mode: `entries` (par, score, putts, fairway, green per
+  // hole — see utils/scorecardStats) takes the place of `scores`.
+  advanced: false,
+  entries: {},
 };
 
 export default function NewScorecardModal({ visible, onClose, onSaved, fullName }) {
@@ -133,7 +141,8 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
   async function handleSelectHoles(holesCount) {
     patch({ holesCount, loadingPars: true, step: 'entry' });
     const { pars, known } = await resolveHolePars(state.selectedCourse, holesCount, state.nineSide);
-    patch({ pars, parsKnown: known, loadingPars: false });
+    const holes = Array.from({ length: holesCount }, (_, i) => i + 1);
+    patch({ pars, parsKnown: known, entries: newEntries(holes, known ? pars : null), loadingPars: false });
   }
 
   function handleScoreChange(hole, text) {
@@ -153,6 +162,13 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
         advanceFromHole(hole);
       }, AUTO_ADVANCE_DELAY_MS);
     }
+  }
+
+  function handleEntryChange(hole, changes) {
+    setState((prev) => ({
+      ...prev,
+      entries: { ...prev.entries, [hole]: { ...prev.entries[hole], ...changes } },
+    }));
   }
 
   function scrollToHole(hole) {
@@ -197,19 +213,12 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
     const { selectedCourse, holesCount, nineSide, pars, parsKnown, scores, compositeFront, compositeBack } = state;
     const holeNumbers = Array.from({ length: holesCount }, (_, i) => i + 1);
 
-    const front = holeNumbers.slice(0, 9).map((hole, idx) => ({
-      hole,
-      par: pars[idx],
-      score: Number(scores[hole]),
-    }));
-    const back =
-      holesCount === 18
-        ? holeNumbers.slice(9, 18).map((hole, idx) => ({
-            hole,
-            par: pars[9 + idx],
-            score: Number(scores[hole]),
-          }))
-        : undefined;
+    const advancedRound = state.advanced ? roundFromEntries(state.entries, holeNumbers) : null;
+    const holes =
+      advancedRound?.holes ??
+      holeNumbers.map((hole, idx) => ({ hole, par: pars[idx], score: Number(scores[hole]) }));
+    const front = holes.slice(0, 9);
+    const back = holesCount === 18 ? holes.slice(9, 18) : undefined;
 
     const newScorecard = {
       course: selectedCourse,
@@ -219,7 +228,9 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
       compositeFront: compositeFront.trim() || null,
       compositeBack: holesCount === 18 ? compositeBack.trim() || null : null,
       nineSide: holesCount === 9 ? nineSide : 'front',
-      parsKnown,
+      // Advanced mode has every hole's par filled in or confirmed by the user.
+      parsKnown: advancedRound ? true : parsKnown,
+      ...(advancedRound ? { holeStats: advancedRound.holeStats } : {}),
     };
 
     onSaved(newScorecard);
@@ -228,8 +239,12 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
   const holeNumbers = state.holesCount ? Array.from({ length: state.holesCount }, (_, i) => i + 1) : [];
   const frontNumbers = holeNumbers.slice(0, 9);
   const backNumbers = holeNumbers.slice(9, 18);
-  const frontTotal = sumFilled(state.scores, frontNumbers);
-  const backTotal = backNumbers.length ? sumFilled(state.scores, backNumbers) : null;
+  const scores = state.advanced
+    ? Object.fromEntries(Object.entries(state.entries).map(([hole, entry]) => [hole, entry.score]))
+    : state.scores;
+  const filledCount = holeNumbers.filter((h) => scores[h]).length;
+  const frontTotal = sumFilled(scores, frontNumbers);
+  const backTotal = backNumbers.length ? sumFilled(scores, backNumbers) : null;
   const grandTotal = frontTotal + (backTotal ?? 0);
   // `hole` stays a local 1-9 index everywhere (scores/pars keys, saved
   // `holes` rows) — this only offsets what's *displayed* for a back-nine
@@ -239,7 +254,9 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
   const soloNineLabel = isBackNine ? 'BACK' : 'FRONT';
   const allFilled =
     holeNumbers.length > 0 &&
-    holeNumbers.every((h) => state.scores[h] && Number(state.scores[h]) > 0);
+    holeNumbers.every((h) =>
+      state.advanced ? isEntryComplete(state.entries[h]) : state.scores[h] && Number(state.scores[h]) > 0
+    );
 
   return (
     <Modal
@@ -318,7 +335,11 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
         )}
 
         {state.step === 'holes' && (
-          <View style={styles.stepContent}>
+          <ScrollView
+            style={styles.stepScroll}
+            contentContainerStyle={styles.stepScrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
             <TouchableOpacity
               style={styles.backRow}
               onPress={() => patch({ step: 'course', holesCount: null, compositeToggleOpen: false })}
@@ -425,6 +446,10 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
                   </View>
                 )}
 
+                <View style={styles.advancedToggle}>
+                  <AdvancedToggle value={state.advanced} onChange={(advanced) => patch({ advanced })} />
+                </View>
+
                 <View style={styles.footer}>
                   <TouchableOpacity style={styles.primaryButton} onPress={() => handleSelectHoles(state.holesCount)}>
                     <Text style={styles.primaryButtonText}>Continue</Text>
@@ -432,7 +457,7 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
                 </View>
               </>
             )}
-          </View>
+          </ScrollView>
         )}
 
         {state.step === 'entry' && (
@@ -451,76 +476,88 @@ export default function NewScorecardModal({ visible, onClose, onSaved, fullName 
               <>
                 <View style={styles.progressRow}>
                   <Text style={styles.progressText}>
-                    {holeNumbers.filter((h) => state.scores[h]).length} of {holeNumbers.length} holes
+                    {filledCount} of {holeNumbers.length} holes
                   </Text>
                   <View style={styles.progressBarTrack}>
                     <View
                       style={[
                         styles.progressBarFill,
                         {
-                          width: `${
-                            (holeNumbers.filter((h) => state.scores[h]).length / holeNumbers.length) * 100
-                          }%`,
+                          width: `${(filledCount / holeNumbers.length) * 100}%`,
                         },
                       ]}
                     />
                   </View>
                 </View>
 
-                <ScrollView
-                  ref={entryScrollRef}
-                  style={styles.entryScroll}
-                  keyboardShouldPersistTaps="handled"
-                  onLayout={(e) => {
-                    entryViewportHeight.current = e.nativeEvent.layout.height;
-                  }}
-                >
-                  {holeNumbers.map((hole) => {
-                    const isLast = hole === holeNumbers[holeNumbers.length - 1];
-                    return (
-                      <View
-                        key={hole}
-                        style={styles.holeRow}
-                        onLayout={(e) => {
-                          rowLayouts.current[hole] = {
-                            y: e.nativeEvent.layout.y,
-                            height: e.nativeEvent.layout.height,
-                          };
-                        }}
-                      >
-                        <Text style={styles.holeRowNumber}>Hole {holeLabelStart + hole - 1}</Text>
-                        <View style={styles.holeRowControls}>
-                          <TextInput
-                            ref={(node) => {
-                              scoreInputRefs.current[hole] = node;
-                            }}
-                            style={styles.scoreInput}
-                            value={state.scores[hole] ?? ''}
-                            onChangeText={(text) => handleScoreChange(hole, text)}
-                            keyboardType="number-pad"
-                            maxLength={2}
-                            placeholder="-"
-                            placeholderTextColor={colors.muted}
-                            returnKeyType={isLast ? 'done' : 'next'}
-                            onSubmitEditing={() => advanceFromHole(hole)}
-                          />
-                          <TouchableOpacity
-                            style={styles.nextButton}
-                            onPress={() => advanceFromHole(hole)}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          >
-                            <Ionicons
-                              name={isLast ? 'checkmark-circle' : 'arrow-forward-circle'}
-                              size={26}
-                              color={isLast ? colors.green : colors.red}
+                {state.advanced ? (
+                  <>
+                    {!state.parsKnown && (
+                      <Text style={styles.parNotice}>We don't have pars for this course, so pick one for each hole.</Text>
+                    )}
+                    <AdvancedHoleEntry
+                      holeNumbers={holeNumbers}
+                      entries={state.entries}
+                      onChange={handleEntryChange}
+                      holeLabelStart={holeLabelStart}
+                    />
+                  </>
+                ) : (
+                  <ScrollView
+                    ref={entryScrollRef}
+                    style={styles.entryScroll}
+                    keyboardShouldPersistTaps="handled"
+                    onLayout={(e) => {
+                      entryViewportHeight.current = e.nativeEvent.layout.height;
+                    }}
+                  >
+                    {holeNumbers.map((hole) => {
+                      const isLast = hole === holeNumbers[holeNumbers.length - 1];
+                      return (
+                        <View
+                          key={hole}
+                          style={styles.holeRow}
+                          onLayout={(e) => {
+                            rowLayouts.current[hole] = {
+                              y: e.nativeEvent.layout.y,
+                              height: e.nativeEvent.layout.height,
+                            };
+                          }}
+                        >
+                          <Text style={styles.holeRowNumber}>Hole {holeLabelStart + hole - 1}</Text>
+                          <View style={styles.holeRowControls}>
+                            <TextInput
+                              ref={(node) => {
+                                scoreInputRefs.current[hole] = node;
+                              }}
+                              style={styles.scoreInput}
+                              value={state.scores[hole] ?? ''}
+                              onChangeText={(text) => handleScoreChange(hole, text)}
+                              keyboardType="number-pad"
+                              maxLength={2}
+                              placeholder="-"
+                              placeholderTextColor={colors.muted}
+                              returnKeyType={isLast ? 'done' : 'next'}
+                              onSubmitEditing={() => advanceFromHole(hole)}
                             />
-                          </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.nextButton}
+                              onPress={() => advanceFromHole(hole)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                              <Ionicons
+                                name={isLast ? 'checkmark-circle' : 'arrow-forward-circle'}
+                                size={26}
+                                color={isLast ? colors.green : colors.red}
+                              />
+                            </TouchableOpacity>
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                  <View style={{ height: 12 }} />
-                </ScrollView>
+                      );
+                    })}
+                    <View style={{ height: 12 }} />
+                  </ScrollView>
+                )}
 
                 <View style={styles.totalsRow}>
                   <View style={styles.totalsCell}>
@@ -580,6 +617,21 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 20,
     paddingTop: 18,
+  },
+  stepScroll: {
+    flex: 1,
+  },
+  stepScrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 18,
+  },
+  advancedToggle: {
+    marginTop: 22,
+  },
+  parNotice: {
+    color: colors.lightBlue,
+    fontSize: 13,
+    marginBottom: 6,
   },
   label: {
     color: colors.muted,

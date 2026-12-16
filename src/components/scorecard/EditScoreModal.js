@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import colors from '../../theme/colors';
 import { computeTotals } from './ScorecardCard';
-import { updateScorecardScore } from '../../services/scorecards';
+import AdvancedHoleEntry, { AdvancedToggle } from './AdvancedHoleEntry';
+import { updateScorecardHoles, updateScorecardScore } from '../../services/scorecards';
+import { allHoles, entriesFromScorecard, isEntryComplete, roundFromEntries } from '../../utils/scorecardStats';
 
 function parseWholeNumber(text) {
   const trimmed = text.trim();
@@ -31,9 +33,13 @@ function showError(message) {
 // the course par its +/- is measured against (e.g. when the course API had
 // the wrong par). Both fields pre-fill with what the card currently shows;
 // onSaved gets the updated scorecard so the caller can re-render with it.
+// Switching on "Advanced scorecard" edits the round hole by hole instead —
+// score, par, putts, fairway and green — and the totals follow the holes.
 export default function EditScoreModal({ visible, scorecard, onClose, onSaved }) {
   const [strokes, setStrokes] = useState('');
   const [par, setPar] = useState('');
+  const [advanced, setAdvanced] = useState(false);
+  const [entries, setEntries] = useState({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -41,17 +47,33 @@ export default function EditScoreModal({ visible, scorecard, onClose, onSaved })
     const { totalScore, totalPar } = computeTotals(scorecard);
     setStrokes(String(totalScore));
     setPar(String(totalPar));
+    setAdvanced(Boolean(scorecard.advancedMode));
+    setEntries(entriesFromScorecard(scorecard));
   }, [visible, scorecard]);
 
   const strokesValue = parseWholeNumber(strokes);
   const parValue = parseWholeNumber(par);
-  const canSave = strokesValue != null && parValue != null && !saving;
+  const holeNumbers = allHoles(scorecard).map((h) => h.hole);
+  const isBackNine = holeNumbers.length === 9 && scorecard?.nineSide === 'back';
+  // On the first render for a different round, `entries` is still the last one's.
+  const showAdvanced = advanced && holeNumbers.every((hole) => entries[hole]);
+  const isValid = advanced
+    ? holeNumbers.length > 0 && holeNumbers.every((hole) => isEntryComplete(entries[hole]))
+    : strokesValue != null && parValue != null;
+  const canSave = isValid && !saving;
+  const advancedTotal = holeNumbers.reduce((sum, hole) => sum + Number(entries[hole]?.score || 0), 0);
 
   async function handleSave() {
     if (!canSave || !scorecard?.id) return;
     setSaving(true);
     try {
-      const updated = await updateScorecardScore(scorecard.id, { manualTotal: strokesValue, manualPar: parValue });
+      const updated = advanced
+        ? await updateScorecardHoles(scorecard.id, roundFromEntries(entries, holeNumbers))
+        : await updateScorecardScore(scorecard.id, {
+            manualTotal: strokesValue,
+            manualPar: parValue,
+            turnOffAdvanced: scorecard.advancedMode,
+          });
       onSaved(updated);
     } catch (err) {
       console.error('Failed to save score edit:', err);
@@ -67,28 +89,48 @@ export default function EditScoreModal({ visible, scorecard, onClose, onSaved })
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, showAdvanced && styles.sheetAdvanced]}>
           <Text style={styles.title}>Edit Score</Text>
 
-          <Text style={styles.label}>Total Strokes</Text>
-          <TextInput
-            style={styles.input}
-            value={strokes}
-            onChangeText={setStrokes}
-            keyboardType="number-pad"
-            maxLength={3}
-            selectTextOnFocus
-          />
+          <View style={styles.toggle}>
+            <AdvancedToggle value={advanced} onChange={setAdvanced} disabled={saving} />
+          </View>
 
-          <Text style={styles.label}>Course Par</Text>
-          <TextInput
-            style={styles.input}
-            value={par}
-            onChangeText={setPar}
-            keyboardType="number-pad"
-            maxLength={3}
-            selectTextOnFocus
-          />
+          {showAdvanced ? (
+            <>
+              <AdvancedHoleEntry
+                holeNumbers={holeNumbers}
+                entries={entries}
+                onChange={(hole, changes) =>
+                  setEntries((prev) => ({ ...prev, [hole]: { ...prev[hole], ...changes } }))
+                }
+                holeLabelStart={isBackNine ? 10 : 1}
+              />
+              <Text style={styles.advancedTotal}>Total: {advancedTotal || '–'}</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>Total Strokes</Text>
+              <TextInput
+                style={styles.input}
+                value={strokes}
+                onChangeText={setStrokes}
+                keyboardType="number-pad"
+                maxLength={3}
+                selectTextOnFocus
+              />
+
+              <Text style={styles.label}>Course Par</Text>
+              <TextInput
+                style={styles.input}
+                value={par}
+                onChangeText={setPar}
+                keyboardType="number-pad"
+                maxLength={3}
+                selectTextOnFocus
+              />
+            </>
+          )}
 
           <View style={styles.buttonRow}>
             <TouchableOpacity onPress={onClose} style={styles.cancelButton} activeOpacity={0.8} disabled={saving}>
@@ -129,6 +171,22 @@ const styles = StyleSheet.create({
     borderColor: colors.navyBorder,
     borderRadius: 14,
     padding: 20,
+  },
+  // Room for the hole-by-hole list.
+  sheetAdvanced: {
+    flex: 1,
+    maxWidth: 520,
+    marginVertical: 56,
+  },
+  toggle: {
+    marginBottom: 16,
+  },
+  advancedTotal: {
+    color: colors.white,
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+    paddingVertical: 10,
   },
   title: {
     color: colors.white,
