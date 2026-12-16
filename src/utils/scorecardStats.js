@@ -125,38 +125,45 @@ export function scoreCounts(scorecard) {
   return counts;
 }
 
-// The advanced rows for the back of the card, as [{ label, value }]. Each is
-// worked out over only the holes that have that stat. Empty when the round
-// wasn't scored in advanced mode or nothing was filled in.
-export function advancedStatRows(scorecard) {
+// The advanced stats for the back of the card, in display order, as
+// [{ key, label, value }]. Each is worked out over only the holes that have
+// that stat. Empty when the round wasn't scored in advanced mode or nothing
+// was filled in.
+export function advancedStats(scorecard) {
   if (!scorecard.advancedMode) return [];
-  const stats = scorecard.holeStats ?? [];
-  const holesPlayed = allHoles(scorecard).length;
-  const rows = [];
+  const holeStats = scorecard.holeStats ?? [];
+  const stats = [];
 
-  const putts = stats.map((s) => s.putts).filter((p) => p != null);
+  const putts = holeStats.map((s) => s.putts).filter((p) => p != null);
   if (putts.length) {
-    const isPartial = putts.length < holesPlayed;
-    const total = putts.reduce((sum, p) => sum + p, 0);
-    const outOf = (count) => (isPartial ? `${count}/${putts.length}` : `${count}`);
-    rows.push(
+    const isPartial = putts.length < allHoles(scorecard).length;
+    const threePutts = putts.filter((p) => p >= 3).length;
+    stats.push(
       {
-        label: 'Total putts',
-        value: isPartial ? `${total} (${putts.length} ${putts.length === 1 ? 'hole' : 'holes'})` : `${total}`,
+        key: 'putts',
+        label: isPartial ? `Total putts (${putts.length} ${putts.length === 1 ? 'hole' : 'holes'})` : 'Total putts',
+        value: `${putts.reduce((sum, p) => sum + p, 0)}`,
       },
-      { label: '1-putts', value: outOf(putts.filter((p) => p === 1).length) },
-      { label: '3-putts', value: outOf(putts.filter((p) => p >= 3).length) }
+      { key: 'threePutts', label: '3-putts', value: isPartial ? `${threePutts}/${putts.length}` : `${threePutts}` }
     );
   }
 
-  const fairways = stats.filter((s) => s.fairwayHit != null);
-  if (fairways.length) {
-    rows.push({ label: 'Fairways hit', value: `${fairways.filter((s) => s.fairwayHit).length}/${fairways.length}` });
+  const greens = holeStats.filter((s) => s.gir != null);
+  if (greens.length) {
+    stats.push({
+      key: 'greens',
+      label: 'Greens in regulation',
+      value: `${greens.filter((s) => s.gir).length}/${greens.length}`,
+    });
   }
 
-  const greens = stats.filter((s) => s.gir != null);
-  if (greens.length) {
-    rows.push({ label: 'Greens in regulation', value: `${greens.filter((s) => s.gir).length}/${greens.length}` });
+  const fairways = holeStats.filter((s) => s.fairwayHit != null);
+  if (fairways.length) {
+    stats.push({
+      key: 'fairways',
+      label: 'Fairways hit',
+      value: `${fairways.filter((s) => s.fairwayHit).length}/${fairways.length}`,
+    });
   }
-  return rows;
+  return stats;
 }

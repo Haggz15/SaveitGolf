@@ -1,7 +1,7 @@
 import { View, Image, StyleSheet, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import colors from '../../theme/colors';
-import { CardText, HeaderTotal, OVER_PAR_RED, ScorecardFrame, ScorecardHeader } from './ScorecardFace';
+import { CardText, OVER_PAR_RED, ScorecardFrame, ScorecardHeader } from './ScorecardFace';
 
 export function sumPar(holes) {
   return holes.reduce((sum, h) => sum + h.par, 0);
@@ -94,18 +94,38 @@ function NineColumn({ holes, label, holeNumberOffset = 0, parsKnown }) {
   );
 }
 
+// One nine laid out across the card, hole numbers over scores with the nine's
+// total at the end: short enough to leave room for the photo below.
+function NineRow({ holes, label, holeNumberOffset = 0, parsKnown }) {
+  return (
+    <View style={styles.nineRow}>
+      {holes.map((h) => (
+        <View key={h.hole} style={styles.holeColumn}>
+          <CardText style={styles.holeNumberAbove}>{h.hole + holeNumberOffset}</CardText>
+          <ScoreCell score={h.score} par={h.par} parsKnown={parsKnown} />
+        </View>
+      ))}
+      <View style={styles.nineRowTotal}>
+        <CardText style={styles.nineRowLabel}>{label}</CardText>
+        <CardText style={styles.nineRowScore}>{sumScore(holes)}</CardText>
+      </View>
+    </View>
+  );
+}
+
 // The front of the scorecard trading card (ScorecardFlipCard turns it over to
-// ScorecardBack): player, course, date, every hole's score and the total.
+// ScorecardBack). Top to bottom: player, course and date, every hole's score,
+// the total.
 // Always CARD_WIDTH x CARD_HEIGHT — show it through ScaledCard.
 //
-// Two photo layouts, picked by the "Side"/"Behind" toggle and persisted
+// Two photo layouts, picked by the "Below"/"Behind" toggle and persisted
 // per-scorecard as `photoLayout`:
 //
 // - 'behind' (the default): the photo fills the card's face under a light
 //   black overlay so it stays vivid behind the scores.
-// - 'side': the face splits into a solid-navy left column (52%, the name and
-//   scores) and a photo-filled right column (48%) with the total on it,
-//   sitting flush against it — no border, line or shadow at the seam.
+// - 'side' (the saved value predates the layout; it's "Below" in the app):
+//   the photo fills the bottom of the face, under the total, and each nine
+//   runs across the card to make room for it.
 //
 // With no photo the face is its default navy background regardless of
 // `photoLayout`. The card has no controls of its own. `username` and the
@@ -130,7 +150,8 @@ export default function ScorecardCard({
   const photoPositionStyle =
     Platform.OS === 'web' && photoPosition ? { objectPosition: `${photoPosition.x}% ${photoPosition.y}%` } : null;
   const hasPhoto = Boolean(photoUri);
-  const isSideLayout = hasPhoto && photoLayout === 'side';
+  const isBelowLayout = hasPhoto && photoLayout === 'side';
+  const Nine = isBelowLayout ? NineRow : NineColumn;
   // A 9-hole round can be played on either nine — offsets the displayed hole
   // numbers and swaps the single total's label to "Back" without touching
   // the underlying holes data, which always stays 1-9.
@@ -147,34 +168,31 @@ export default function ScorecardCard({
   ) : null;
 
   const cardBody = (
-    <View style={[styles.cardBody, isSideLayout && styles.cardBodySide]}>
-      <ScorecardHeader scorecard={scorecard} fullName={fullName} compact={isSideLayout}>
-        {!isSideLayout && <HeaderTotal totalScore={totalScore} />}
-      </ScorecardHeader>
-      <View style={styles.ninesRow}>
-        <NineColumn
+    <View style={[styles.cardBody, !isBelowLayout && styles.cardBodyFill]}>
+      <ScorecardHeader scorecard={scorecard} fullName={fullName} />
+      <View style={isBelowLayout ? styles.ninesStacked : styles.ninesRow}>
+        <Nine
           holes={scorecard.front}
           label={isBackNine ? 'Back' : 'Front'}
           holeNumberOffset={isBackNine ? 9 : 0}
           parsKnown={scorecard.parsKnown}
         />
-        {!isNineHoleRound && <NineColumn holes={scorecard.back} label="Back" parsKnown={scorecard.parsKnown} />}
+        {!isNineHoleRound && <Nine holes={scorecard.back} label="Back" parsKnown={scorecard.parsKnown} />}
+      </View>
+      <View style={styles.totalRow}>
+        <CardText style={styles.totalLabel}>TOTAL</CardText>
+        <CardText style={styles.totalScore}>{totalScore}</CardText>
       </View>
     </View>
   );
 
   return (
     <ScorecardFrame username={username} onLogoLoad={onLogoLoad}>
-      {isSideLayout ? (
-        <View style={styles.sideRow}>
+      {isBelowLayout ? (
+        <>
           {cardBody}
-          <View style={styles.sidePhoto}>
-            {photo}
-            <View style={styles.sideTotal}>
-              <HeaderTotal totalScore={totalScore} />
-            </View>
-          </View>
-        </View>
+          <View style={styles.photoBelow}>{photo}</View>
+        </>
       ) : (
         <>
           {photo}
@@ -195,30 +213,70 @@ export default function ScorecardCard({
 
 const styles = StyleSheet.create({
   cardBody: {
-    flex: 1,
     padding: 14,
-    paddingBottom: 10,
+    paddingBottom: 6,
   },
-  sideRow: {
+  cardBodyFill: {
     flex: 1,
-    flexDirection: 'row',
-    backgroundColor: colors.navy,
   },
-  cardBodySide: {
-    flex: 52,
-  },
-  sidePhoto: {
-    flex: 48,
+  photoBelow: {
+    flex: 1,
     overflow: 'hidden',
   },
-  sideTotal: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(13,31,60,0.85)',
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 2,
+  },
+  totalLabel: {
+    color: colors.lightBlue,
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+  },
+  totalScore: {
+    color: colors.white,
+    fontSize: 40,
+    lineHeight: 42,
+    fontWeight: '800',
+  },
+  ninesStacked: {
+    gap: 6,
+  },
+  nineRow: {
+    flexDirection: 'row',
+  },
+  holeColumn: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    paddingBottom: 3,
+  },
+  holeNumberAbove: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  nineRowTotal: {
+    width: 44,
+    alignItems: 'center',
+    gap: 2,
+  },
+  nineRowLabel: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  nineRowScore: {
+    color: colors.white,
+    fontSize: 20,
+    lineHeight: 24,
+    fontWeight: '700',
   },
   ninesRow: {
     flex: 1,
@@ -244,14 +302,14 @@ const styles = StyleSheet.create({
   // Small enough that a cell and its outer ring fit the shortest row (a
   // two-line course name plus named nines).
   scoreCell: {
-    width: 23,
-    height: 23,
+    width: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scoreDigit: {
-    fontSize: 17,
-    lineHeight: 21,
+    fontSize: 15,
+    lineHeight: 18,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -290,8 +348,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: 4,
-    paddingTop: 4,
+    marginTop: 2,
+    paddingTop: 2,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.16)',
   },

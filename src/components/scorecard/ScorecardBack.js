@@ -2,7 +2,7 @@ import { View, StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 import { computeTotals } from './ScorecardCard';
 import { CardText, HeaderTotal, OVER_PAR_RED, ScorecardFrame, ScorecardHeader } from './ScorecardFace';
-import { advancedStatRows, scoreCounts } from '../../utils/scorecardStats';
+import { advancedStats, scoreCounts } from '../../utils/scorecardStats';
 
 function diffColor(diff) {
   if (diff > 0) return colors.red;
@@ -17,10 +17,13 @@ function diffColor(diff) {
 export default function ScorecardBack({ scorecard, fullName, username, onLogoLoad }) {
   const { totalScore, diff, diffLabel } = computeTotals(scorecard);
   const counts = scoreCounts(scorecard);
-  const statRows = advancedStatRows(scorecard);
+  const stats = advancedStats(scorecard);
 
   // The advanced stats need the room, so the total moves up into the header.
-  const hasStats = statRows.length > 0;
+  const hasStats = stats.length > 0;
+  // Total putts leads at full size; the rest share the line below it.
+  const totalPutts = stats.find((stat) => stat.key === 'putts');
+  const otherStats = stats.filter((stat) => stat !== totalPutts);
   const diffPill = counts && (
     <View style={[styles.diffPill, hasStats && styles.diffPillSmall, { backgroundColor: diffColor(diff) }]}>
       <CardText style={[styles.diffText, hasStats && styles.diffTextSmall, diff < 0 && styles.diffTextUnder]}>
@@ -42,9 +45,13 @@ export default function ScorecardBack({ scorecard, fullName, username, onLogoLoa
         { label: 'Birdies', value: counts.birdies, color: colors.brightGreen },
         { label: 'Pars', value: counts.pars, color: colors.white },
         { label: 'Bogeys', value: counts.bogeys, color: OVER_PAR_RED },
-        { label: 'Doubles', value: counts.doubles, color: OVER_PAR_RED },
-        { label: 'Triples', value: counts.triples, color: OVER_PAR_RED },
-        { label: 'Quad+', value: counts.quadsOrWorse, color: OVER_PAR_RED },
+      ]
+    : [];
+  const minorCounts = counts
+    ? [
+        { label: 'Doubles', value: counts.doubles },
+        { label: 'Triples', value: counts.triples },
+        { label: 'Quad+', value: counts.quadsOrWorse },
       ]
     : [];
 
@@ -76,26 +83,47 @@ export default function ScorecardBack({ scorecard, fullName, username, onLogoLoa
           )}
 
           {tiles.length > 0 && (
-            <View style={styles.tiles}>
-              {tiles.map((tile) => (
-                <View key={tile.label} style={[styles.tile, !hasStats && styles.tileTall]}>
-                  <CardText style={[styles.tileValue, { color: tile.value ? tile.color : colors.muted }]}>{tile.value}</CardText>
-                  <CardText style={styles.tileLabel} numberOfLines={1}>
-                    {tile.label}
+            <View>
+              <View style={styles.tiles}>
+                {tiles.map((tile) => (
+                  <View key={tile.label} style={[styles.tile, !hasStats && styles.tileTall]}>
+                    <CardText style={[styles.tileValue, { color: tile.value ? tile.color : colors.muted }]}>
+                      {tile.value}
+                    </CardText>
+                    <CardText style={styles.tileLabel} numberOfLines={1}>
+                      {tile.label}
+                    </CardText>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.minorCounts}>
+                {minorCounts.map((item) => (
+                  <CardText key={item.label} style={styles.minorCount}>
+                    {item.label} {item.value}
                   </CardText>
-                </View>
-              ))}
+                ))}
+              </View>
             </View>
           )}
 
           {hasStats && (
             <View style={styles.stats}>
-              {statRows.map((row, i) => (
-                <View key={row.label} style={[styles.statRow, i > 0 && styles.statRowDivider]}>
-                  <CardText style={styles.statLabel}>{row.label}</CardText>
-                  <CardText style={styles.statValue}>{row.value}</CardText>
+              {totalPutts && (
+                <View style={styles.stat}>
+                  <CardText style={styles.totalPuttsValue}>{totalPutts.value}</CardText>
+                  <CardText style={styles.totalPuttsLabel}>{totalPutts.label}</CardText>
                 </View>
-              ))}
+              )}
+              {otherStats.length > 0 && (
+                <View style={styles.otherStats}>
+                  {otherStats.map((stat) => (
+                    <View key={stat.key} style={[styles.stat, styles.otherStat]}>
+                      <CardText style={styles.statValue}>{stat.value}</CardText>
+                      <CardText style={styles.statLabel}>{stat.label}</CardText>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -170,13 +198,10 @@ const styles = StyleSheet.create({
   },
   tiles: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 6,
   },
-  // Four to a row, the last row's three stretching to fill it.
   tile: {
-    flexGrow: 1,
-    flexBasis: '22%',
+    flex: 1,
     alignItems: 'center',
     paddingVertical: 5,
     borderRadius: 8,
@@ -196,30 +221,53 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     fontWeight: '600',
   },
-  stats: {
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    paddingHorizontal: 12,
-  },
-  statRow: {
+  minorCounts: {
     flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 6,
+  },
+  minorCount: {
+    color: colors.muted,
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  stats: {
+    marginTop: 4,
+    gap: 10,
+  },
+  stat: {
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 4,
   },
-  statRowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+  totalPuttsValue: {
+    color: colors.white,
+    fontSize: 72,
+    lineHeight: 74,
+    fontWeight: '800',
   },
-  statLabel: {
-    color: colors.offWhite,
+  totalPuttsLabel: {
+    color: colors.lightBlue,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  otherStats: {
+    flexDirection: 'row',
+  },
+  otherStat: {
+    flex: 1,
   },
   statValue: {
     color: colors.white,
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 36,
+    lineHeight: 42,
     fontWeight: '800',
+  },
+  statLabel: {
+    color: colors.lightBlue,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

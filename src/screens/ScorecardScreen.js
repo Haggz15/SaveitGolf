@@ -223,7 +223,7 @@ export default function ScorecardScreen() {
     }
   }
 
-  // Toggle handler for the Side/Behind pills (Fix 2) — updates the card
+  // Toggle handler for the Below/Behind pills (Fix 2) — updates the card
   // instantly and persists the choice on the scorecard row (Fix 5) so it's
   // applied automatically the next time this scorecard loads.
   function handlePhotoLayoutChange(layout) {

@@ -75,31 +75,28 @@ function compositeNameFor(scorecard) {
 
 // Base (unscaled) sizes for the big first-letters / small-rest-of-word name
 // styling, and the longest name that fits at that size — nameFontScale below
-// shrinks longer ones to keep the name on one line. `compact` is the narrow
-// column of the "side" photo layout.
-const NAME_SIZES = {
-  regular: { big: 26, small: 17, comfortableLength: 24 },
-  compact: { big: 21, small: 14, comfortableLength: 19 },
-};
+// shrinks longer ones to keep the name on one line.
+const NAME_BIG = 26;
+const NAME_SMALL = 17;
+const NAME_COMFORTABLE_LENGTH = 24;
 const NAME_MIN_SCALE = 0.5;
 
 // react-native-web has no adjustsFontSizeToFit, and this card is captured
 // as a share image on both native and web, so the name can't rely on
 // platform auto-shrink — it has to be sized up front from the text itself.
-function nameFontScale(fullName, comfortableLength) {
+function nameFontScale(fullName) {
   const length = (fullName || '').trim().length;
-  if (length <= comfortableLength) return 1;
-  return Math.max(NAME_MIN_SCALE, comfortableLength / length);
+  if (length <= NAME_COMFORTABLE_LENGTH) return 1;
+  return Math.max(NAME_MIN_SCALE, NAME_COMFORTABLE_LENGTH / length);
 }
 
 // "OWEN HAGGERTY" -> O and H rendered larger than the rest of their words.
 // A single-word name collapses first-word/last-word onto the same letter.
-function StyledPlayerName({ fullName, compact }) {
+function StyledPlayerName({ fullName }) {
   const words = (fullName || '').trim().split(/\s+/).filter(Boolean);
-  const { big, small, comfortableLength } = compact ? NAME_SIZES.compact : NAME_SIZES.regular;
-  const scale = nameFontScale(fullName, comfortableLength);
-  const bigStyle = [styles.name, { fontSize: big * scale, letterSpacing: big * scale * 0.05 }];
-  const smallStyle = [styles.name, { fontSize: small * scale, letterSpacing: small * scale * 0.05 }];
+  const scale = nameFontScale(fullName);
+  const bigStyle = [styles.name, { fontSize: NAME_BIG * scale, letterSpacing: NAME_BIG * scale * 0.05 }];
+  const smallStyle = [styles.name, { fontSize: NAME_SMALL * scale, letterSpacing: NAME_SMALL * scale * 0.05 }];
   return (
     <CardText style={styles.nameLine} numberOfLines={1}>
       {words.map((word, wi) => {
@@ -118,13 +115,13 @@ function StyledPlayerName({ fullName, compact }) {
 }
 
 // `children` sits at the right of the header (the round's total).
-export function ScorecardHeader({ scorecard, fullName, compact, children }) {
+export function ScorecardHeader({ scorecard, fullName, children }) {
   const compositeName = compositeNameFor(scorecard);
   return (
     <View style={styles.header}>
       <View style={styles.headerText}>
-        <StyledPlayerName fullName={fullName} compact={compact} />
-        <CardText style={[styles.courseName, compact && styles.courseNameCompact]} numberOfLines={2}>
+        <StyledPlayerName fullName={fullName} />
+        <CardText style={styles.courseName} numberOfLines={2}>
           {scorecard.courseName}
         </CardText>
         {compositeName ? (
@@ -235,10 +232,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.lightBlue,
     marginTop: 2,
-  },
-  courseNameCompact: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   compositeName: {
     fontFamily: 'Cinzel_700Bold',

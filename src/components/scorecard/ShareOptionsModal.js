@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
 import ScorecardExport from './ScorecardExport';
@@ -37,6 +37,24 @@ async function openShareSheet(uri) {
   }
 }
 
+// Instagram and TikTok can't be handed the image without their SDKs, so this
+// only opens the app; the user picks the story from their camera roll.
+async function openApp(name, url) {
+  try {
+    await Linking.openURL(url);
+  } catch {
+    Alert.alert(`Couldn't open ${name}`, 'Your story image is saved in your photos.');
+  }
+}
+
+function showStorySaved() {
+  Alert.alert('Saved to Camera Roll', 'Your story image is ready to post.', [
+    { text: 'Open Instagram', onPress: () => openApp('Instagram', 'instagram://story-camera') },
+    { text: 'Open TikTok', onPress: () => openApp('TikTok', 'tiktok://') },
+    { text: 'Not Now', style: 'cancel' },
+  ]);
+}
+
 function ShareOption({ icon, title, subtitle, onPress, busy, disabled }) {
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled} style={styles.option} activeOpacity={0.85}>
@@ -53,10 +71,11 @@ function ShareOption({ icon, title, subtitle, onPress, busy, disabled }) {
   );
 }
 
-// Share Scorecard: Front or Back opens the system share sheet with that side
-// as a 4:5 image, Both saves the two sides to the camera roll as separate 4:5
-// images, and Story shares one side on a 9:16 background. On web every option
-// downloads instead, and `onMessage` gets a Toast message saying so.
+// Share Scorecard: Story saves the front on a 9:16 background to the camera
+// roll and offers to open Instagram or TikTok, Front or Back opens the system
+// share sheet with that side as a 4:5 image, and Both saves the two sides to
+// the camera roll as separate 4:5 images. On web every option downloads
+// instead, and `onMessage` gets a Toast message saying so.
 export default function ShareOptionsModal({ visible, onClose, onMessage, ...card }) {
   const exportRef = useRef(null);
   const [busy, setBusy] = useState(null); // key of the option being exported
@@ -95,11 +114,25 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
     }
   }
 
-  function shareSide(key, side, { story = false } = {}) {
-    run(key, async () => {
-      const uri = await exportRef.current.capture(side, { story });
+  function saveStory() {
+    run('story', async () => {
+      const uri = await exportRef.current.capture('front', { story: true });
       if (IS_WEB) {
-        downloadWeb(uri, `SaveitGolf-Scorecard-${story ? 'Story-' : ''}${side}.jpg`);
+        downloadWeb(uri, 'SaveitGolf-Scorecard-Story.jpg');
+        onClose();
+        onMessage({ text: 'Story image saved to Downloads', type: 'success' });
+        return;
+      }
+      await saveLocalUriToLibrary(uri);
+      closeThen(showStorySaved);
+    });
+  }
+
+  function shareSide(side) {
+    run(side, async () => {
+      const uri = await exportRef.current.capture(side);
+      if (IS_WEB) {
+        downloadWeb(uri, `SaveitGolf-Scorecard-${side}.jpg`);
         onClose();
         onMessage({ text: 'Scorecard saved to Downloads', type: 'success' });
       } else {
@@ -154,10 +187,18 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
             <Text style={styles.title}>Share Scorecard</Text>
 
             <ShareOption
+              icon="phone-portrait-outline"
+              title="Story"
+              subtitle={`Saves a full-screen image${IS_WEB ? '' : ' to your camera roll'}`}
+              onPress={saveStory}
+              busy={busy === 'story'}
+              disabled={disabled}
+            />
+            <ShareOption
               icon="list-outline"
               title="Front"
               subtitle="Scores, sized for a feed post"
-              onPress={() => shareSide('front', 'front')}
+              onPress={() => shareSide('front')}
               busy={busy === 'front'}
               disabled={disabled}
             />
@@ -165,7 +206,7 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
               icon="stats-chart-outline"
               title="Back"
               subtitle="Round stats, sized for a feed post"
-              onPress={() => shareSide('back', 'back')}
+              onPress={() => shareSide('back')}
               busy={busy === 'back'}
               disabled={disabled}
             />
@@ -177,33 +218,6 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
               busy={busy === 'both'}
               disabled={disabled}
             />
-            <View style={styles.option}>
-              <Ionicons name="phone-portrait-outline" size={20} color={colors.white} style={styles.optionIcon} />
-              <View style={styles.optionText}>
-                <Text style={styles.optionTitle}>Story</Text>
-                <Text style={styles.optionSubtitle}>Full screen</Text>
-              </View>
-              {['front', 'back'].map((side) => {
-                const key = `story-${side}`;
-                const label = side === 'front' ? 'Front' : 'Back';
-                return (
-                  <TouchableOpacity
-                    key={key}
-                    style={styles.storyButton}
-                    onPress={() => shareSide(key, side, { story: true })}
-                    disabled={disabled}
-                    activeOpacity={0.85}
-                    accessibilityLabel={`Story ${label}`}
-                  >
-                    {busy === key ? (
-                      <ActivityIndicator size="small" color={colors.white} />
-                    ) : (
-                      <Text style={styles.storyButtonText}>{label}</Text>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
 
             <TouchableOpacity onPress={handleClose} style={styles.cancelButton}>
               <Text style={styles.cancelText}>Cancel</Text>
@@ -267,20 +281,6 @@ const styles = StyleSheet.create({
     color: colors.lightBlue,
     fontSize: 12,
     marginTop: 2,
-  },
-  storyButton: {
-    minWidth: 64,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: colors.red,
-  },
-  storyButtonText: {
-    color: colors.white,
-    fontSize: 13,
-    fontWeight: '700',
   },
   cancelButton: {
     marginTop: 4,

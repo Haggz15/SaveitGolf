@@ -1,9 +1,9 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
-// Two pill buttons ("Side" / "Behind") shown above the scorecard card once a
+// Two pill buttons ("Below" / "Behind") shown above the scorecard card once a
 // photo is attached (Fix 2) — picks which of ScorecardCard's two photo
-// layouts is rendered. The caller hides it when there's no photo.
+// layouts is rendered ("Below" is saved as 'side'). The caller hides it when there's no photo.
 export default function PhotoLayoutToggle({ layout, onChange, hidden }) {
   if (hidden) return null;
 
@@ -14,7 +14,7 @@ export default function PhotoLayoutToggle({ layout, onChange, hidden }) {
         style={[styles.pill, layout === 'side' ? styles.pillActive : styles.pillInactive]}
         activeOpacity={0.85}
       >
-        <Text style={styles.pillText}>Side</Text>
+        <Text style={styles.pillText}>Below</Text>
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => onChange('behind')}

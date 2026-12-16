@@ -116,7 +116,7 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
     }
   }
 
-  // Toggle handler for the Side/Behind pills (Fix 2) — updates the card
+  // Toggle handler for the Below/Behind pills (Fix 2) — updates the card
   // instantly for anyone viewing, but only persists (Fix 5) when the
   // viewer owns this scorecard (a non-owner's update would fail the
   // scorecards RLS policy anyway).
