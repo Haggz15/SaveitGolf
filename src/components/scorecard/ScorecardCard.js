@@ -1000,6 +1000,8 @@ const styles = StyleSheet.create({
   },
   exportWatermarkUsername: {
     flexShrink: 1,
+    // Keeps the tails of letters like g and y from being cut off in the image.
+    paddingBottom: 3,
     color: colors.white,
     fontSize: 12,
     fontWeight: '600',

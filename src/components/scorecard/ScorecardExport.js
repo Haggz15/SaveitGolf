@@ -1,4 +1,4 @@
-import { Children, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { PixelRatio, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import ViewShot from 'react-native-view-shot';
@@ -11,10 +11,14 @@ import ScorecardBack from './ScorecardBack';
 // and centered — in a story, clear of its own header and reply bar.
 const FEED = { width: 1080, height: 1350, maxWidth: 1032, maxHeight: 1302 };
 const STORY = { width: 1080, height: 1920, maxWidth: 930, maxHeight: 1480 };
-// Front over back in one story: the smallest the equal gaps above, between and
-// below the two cards can be. maxHeight is for both cards together.
-const STACK_GAP = 72;
-const STORY_STACK = { ...STORY, maxHeight: STORY.height - 3 * STACK_GAP };
+// Front on top of back in one story, as large as fits with this margin on every
+// side.
+const STACK_MARGIN = 40;
+const STORY_STACK = {
+  ...STORY,
+  maxWidth: STORY.width - 2 * STACK_MARGIN,
+  maxHeight: STORY.height - 2 * STACK_MARGIN,
+};
 // The card is laid out at about a phone's card width and scaled from there, so
 // the image matches what's on screen.
 const CARD_WIDTH = 360;
@@ -56,38 +60,34 @@ async function captureWeb({ width, height }) {
   return blob && URL.createObjectURL(blob);
 }
 
-// Scales the cards to fit, whatever height their content gives them, all by the
-// same amount so they come out equally wide. maxHeight is for all of them
-// together. `onReady` fires once they have been measured.
+// Lays the cards out touching, one above the other, and scales them as a single
+// block to fit maxWidth x maxHeight, from the height they really came out at.
+// `onReady` fires once that has been measured.
 function FittedCards({ maxWidth, maxHeight, onReady, children }) {
-  const cards = Children.toArray(children);
-  const [heights, setHeights] = useState({}); // by index
-  const measured = cards.every((_, i) => heights[i] > 0);
+  const [height, setHeight] = useState(0);
+  const measured = height > 0;
   useEffect(() => {
     if (measured) onReady();
   }, [measured]);
 
-  const totalHeight = cards.reduce((sum, _, i) => sum + (heights[i] ?? 0), 0);
-  const scale = measured ? Math.min(maxWidth / CARD_WIDTH, maxHeight / totalHeight) : 1;
-  return cards.map((card, i) => (
-    <View key={card.key} style={measured && { width: CARD_WIDTH * scale, height: heights[i] * scale }}>
+  const scale = measured ? Math.min(maxWidth / CARD_WIDTH, maxHeight / height) : 1;
+  return (
+    <View style={measured && { width: CARD_WIDTH * scale, height: height * scale }}>
       <View
-        style={[styles.card, { transform: [{ scale }] }]}
-        onLayout={(e) => {
-          const { height } = e.nativeEvent.layout;
-          setHeights((prev) => ({ ...prev, [i]: height }));
-        }}
+        style={[styles.cards, { transform: [{ scale }] }]}
+        onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
       >
-        {card}
+        {children}
       </View>
     </View>
-  ));
+  );
 }
 
 // Draws the scorecard off-screen as a share image.
 // capture('front' | 'back', { story }) draws one side; capture('both') stacks
-// the front on top of the back in one story. Waits for the cards to be ready
-// and resolves with the image's uri: a temporary PNG, or a blob: URL on web.
+// the front directly on top of the back, touching, in one story. Waits for the
+// cards to be ready and resolves with the image's uri: a temporary PNG, or a
+// blob: URL on web.
 // One capture at a time — await each before starting the next.
 const ScorecardExport = forwardRef(function ScorecardExport(
   { scorecard, fullName, username, photoUri, photoLayout, photoPosition },
@@ -201,14 +201,14 @@ const styles = StyleSheet.create({
     top: 0,
     left: -10000,
   },
-  card: {
+  cards: {
     width: CARD_WIDTH,
     alignSelf: 'flex-start',
     transformOrigin: 'top left',
   },
   canvas: {
     alignItems: 'center',
-    justifyContent: 'space-evenly',
+    justifyContent: 'center',
     overflow: 'hidden',
     backgroundColor: BACKGROUND,
   },

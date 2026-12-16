@@ -31,7 +31,7 @@ import { useAuth } from '../../context/AuthContext';
 // `onPhotoRemoved` gets its id after they take its photo off.
 export default function ScorecardDetailModal({ visible, scorecard, fullName, onClose, onScorecardUpdated, onPhotoRemoved }) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [showShareModal, setShowShareModal] = useState(false);
   const [photoUri, setPhotoUri] = useState(null);
   const [savedPhotoUrl, setSavedPhotoUrl] = useState(null);
@@ -328,6 +328,7 @@ export default function ScorecardDetailModal({ visible, scorecard, fullName, onC
         onMessage={setToastMessage}
         scorecard={scorecard}
         fullName={fullName}
+        username={isOwner ? profile?.username : undefined}
         photoUri={photoUri}
         photoLayout={photoLayout}
         photoPosition={photoPosition}

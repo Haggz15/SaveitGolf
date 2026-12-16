@@ -311,6 +311,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '600',
+    // Room for the tails of letters like g, without making the block taller.
+    paddingBottom: 3,
+    marginBottom: -3,
   },
   blockLabelTall: {
     fontSize: 12,
