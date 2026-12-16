@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
@@ -38,21 +38,47 @@ async function openShareSheet(uri) {
 }
 
 // Instagram and TikTok can't be handed the image without their SDKs, so this
-// only opens the app; the user picks the story from their camera roll.
+// only opens the app; the user picks the image from their camera roll.
 async function openApp(name, url) {
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert(`Couldn't open ${name}`, 'Your story is saved in your photos.');
+    Alert.alert(`Couldn't open ${name}`, 'Your scorecard is saved in your photos.');
   }
 }
 
-function showStorySaved() {
-  Alert.alert('Saved to Camera Roll', 'Your story image is ready to post.', [
-    { text: 'Open Instagram', onPress: () => openApp('Instagram', 'instagram://story-camera') },
-    { text: 'Open TikTok', onPress: () => openApp('TikTok', 'tiktok://') },
-    { text: 'Not Now', style: 'cancel' },
-  ]);
+// The system share sheet only takes one file at a time, so with two images
+// this asks which one first.
+function shareMore(images) {
+  if (images.length === 1) {
+    openShareSheet(images[0].uri);
+    return;
+  }
+  Alert.alert(
+    'Share Which Side?',
+    undefined,
+    [
+      ...images.map(({ label, uri }) => ({ text: label, onPress: () => openShareSheet(uri) })),
+      { text: 'Cancel', style: 'cancel' },
+    ],
+    { cancelable: true }
+  );
+}
+
+// Android alerts show only the first three buttons, so "Not Now" is last and
+// `cancelable` lets a tap outside close it there.
+function showSaved(message, images) {
+  Alert.alert(
+    'Saved to Camera Roll',
+    message,
+    [
+      { text: 'Open Instagram', onPress: () => openApp('Instagram', 'instagram://story-camera') },
+      { text: 'Open TikTok', onPress: () => openApp('TikTok', 'tiktok://') },
+      { text: 'More...', onPress: () => shareMore(images) },
+      { text: 'Not Now', style: 'cancel' },
+    ],
+    { cancelable: true }
+  );
 }
 
 function ShareOption({ icon, title, subtitle, onPress, busy, disabled }) {
@@ -71,19 +97,24 @@ function ShareOption({ icon, title, subtitle, onPress, busy, disabled }) {
   );
 }
 
-// Share Scorecard: Story saves the front on a 9:16 background to the camera
-// roll and offers to open Instagram or TikTok, Front or Back opens the system
-// share sheet with that side as a 4:5 image, and Both saves the two sides to
-// the camera roll as separate 4:5 images. On web every option downloads
+// Share Scorecard: every option saves to the camera roll, then offers to open
+// Instagram, TikTok or the system share sheet. Story asks for the front, the
+// back or both stacked, as one 9:16 image; Front and Back are 4:5 images, and
+// Both is the two of them as separate images. On web every option downloads
 // instead, and `onMessage` gets a Toast message saying so.
 export default function ShareOptionsModal({ visible, onClose, onMessage, ...card }) {
   const exportRef = useRef(null);
   const [busy, setBusy] = useState(null); // key of the option being exported
+  const [choosingStory, setChoosingStory] = useState(false); // showing Story's Front / Back / Both
   // iOS silently refuses to present the share sheet or an alert while this
   // modal is still animating away, so what comes next waits here until it's
   // fully dismissed (onDismiss), with a timer fallback in case onDismiss
   // never arrives.
   const afterClose = useRef(null);
+
+  useEffect(() => {
+    if (visible) setChoosingStory(false);
+  }, [visible]);
 
   function runAfterClose() {
     const next = afterClose.current;
@@ -97,11 +128,24 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
     setTimeout(runAfterClose, 800);
   }
 
-  async function run(key, action) {
+  // Exports `shots` ({ side, story, label }) one at a time, saves them all, and
+  // only then closes and confirms with `message`.
+  async function saveAndConfirm(key, shots, message) {
     if (busy) return;
     setBusy(key);
     try {
-      await action();
+      const images = [];
+      for (const { side, story, label } of shots) {
+        images.push({ label, uri: await exportRef.current.capture(side, { story }) });
+      }
+      if (IS_WEB) {
+        images.forEach(({ label, uri }) => downloadWeb(uri, `SaveitGolf-Scorecard-${label.replace(/\W+/g, '-')}.jpg`));
+        onClose();
+        onMessage({ text: message, type: 'success' });
+        return;
+      }
+      for (const { uri } of images) await saveLocalUriToLibrary(uri);
+      closeThen(() => showSaved(message, images));
     } catch (err) {
       if (err.message === 'PERMISSION_DENIED') {
         showPhotoPermissionAlert();
@@ -114,57 +158,31 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
     }
   }
 
-  function saveStory() {
-    run('story', async () => {
-      const uri = await exportRef.current.capture('front', { story: true });
-      if (IS_WEB) {
-        downloadWeb(uri, 'SaveitGolf-Scorecard-Story.jpg');
-        onClose();
-        onMessage({ text: 'Story image saved to Downloads', type: 'success' });
-        return;
-      }
-      await saveLocalUriToLibrary(uri);
-      closeThen(showStorySaved);
-    });
+  function saveStory(side, label) {
+    saveAndConfirm(`story-${side}`, [{ side, story: true, label: `Story ${label}` }], 'Your story image is saved and ready to post.');
   }
 
-  function shareSide(side) {
-    run(side, async () => {
-      const uri = await exportRef.current.capture(side);
-      if (IS_WEB) {
-        downloadWeb(uri, `SaveitGolf-Scorecard-${side}.jpg`);
-        onClose();
-        onMessage({ text: 'Scorecard saved to Downloads', type: 'success' });
-      } else {
-        closeThen(() => openShareSheet(uri));
-      }
-    });
+  function saveSide(side, label) {
+    saveAndConfirm(side, [{ side, label }], 'Your scorecard image is saved and ready to post.');
   }
 
   function saveBoth() {
-    run('both', async () => {
-      const front = await exportRef.current.capture('front');
-      const back = await exportRef.current.capture('back');
-      if (IS_WEB) {
-        downloadWeb(front, 'SaveitGolf-Scorecard-front.jpg');
-        downloadWeb(back, 'SaveitGolf-Scorecard-back.jpg');
-        onClose();
-        onMessage({ text: 'Both sides saved. Post them together as a swipe carousel.', type: 'success' });
-        return;
-      }
-      await saveLocalUriToLibrary(front);
-      await saveLocalUriToLibrary(back);
-      closeThen(() =>
-        Alert.alert(
-          'Saved to Camera Roll',
-          'The front and back are saved as two images. Post them together as a swipe carousel.'
-        )
-      );
-    });
+    saveAndConfirm(
+      'both',
+      [
+        { side: 'front', label: 'Front' },
+        { side: 'back', label: 'Back' },
+      ],
+      'The front and back are saved as two images. Post them together as a swipe carousel.'
+    );
   }
 
   function handleClose() {
     if (!busy) onClose();
+  }
+
+  function handleBack() {
+    if (!busy) setChoosingStory(false);
   }
 
   const disabled = Boolean(busy);
@@ -178,49 +196,79 @@ export default function ShareOptionsModal({ visible, onClose, onMessage, ...card
         transparent
         animationType="slide"
         supportedOrientations={['portrait']}
-        onRequestClose={handleClose}
+        onRequestClose={choosingStory ? handleBack : handleClose}
         onDismiss={runAfterClose}
       >
         <View style={styles.backdrop}>
           <TouchableOpacity style={styles.backdropTouch} activeOpacity={1} onPress={handleClose} />
           <View style={styles.sheet}>
-            <Text style={styles.title}>Share Scorecard</Text>
+            <Text style={styles.title}>{choosingStory ? 'Share to Story' : 'Share Scorecard'}</Text>
 
-            <ShareOption
-              icon="phone-portrait-outline"
-              title="Story"
-              subtitle={`Saves the front full screen${IS_WEB ? '' : ' to your camera roll'}`}
-              onPress={saveStory}
-              busy={busy === 'story'}
-              disabled={disabled}
-            />
-            <ShareOption
-              icon="list-outline"
-              title="Front"
-              subtitle="Scores, sized for a feed post"
-              onPress={() => shareSide('front')}
-              busy={busy === 'front'}
-              disabled={disabled}
-            />
-            <ShareOption
-              icon="stats-chart-outline"
-              title="Back"
-              subtitle="Round stats, sized for a feed post"
-              onPress={() => shareSide('back')}
-              busy={busy === 'back'}
-              disabled={disabled}
-            />
-            <ShareOption
-              icon="copy-outline"
-              title="Both"
-              subtitle={`Saves two feed images${IS_WEB ? '' : ' to your camera roll'} for a swipe carousel`}
-              onPress={saveBoth}
-              busy={busy === 'both'}
-              disabled={disabled}
-            />
+            {choosingStory ? (
+              <>
+                <ShareOption
+                  icon="list-outline"
+                  title="Front"
+                  subtitle="Scores, full screen"
+                  onPress={() => saveStory('front', 'Front')}
+                  busy={busy === 'story-front'}
+                  disabled={disabled}
+                />
+                <ShareOption
+                  icon="stats-chart-outline"
+                  title="Back"
+                  subtitle="Round stats, full screen"
+                  onPress={() => saveStory('back', 'Back')}
+                  busy={busy === 'story-back'}
+                  disabled={disabled}
+                />
+                <ShareOption
+                  icon="copy-outline"
+                  title="Both"
+                  subtitle="Front above back in one image"
+                  onPress={() => saveStory('both', 'Both')}
+                  busy={busy === 'story-both'}
+                  disabled={disabled}
+                />
+              </>
+            ) : (
+              <>
+                <ShareOption
+                  icon="phone-portrait-outline"
+                  title="Story"
+                  subtitle="Front, back or both, full screen"
+                  onPress={() => setChoosingStory(true)}
+                  disabled={disabled}
+                />
+                <ShareOption
+                  icon="list-outline"
+                  title="Front"
+                  subtitle="Scores, sized for a feed post"
+                  onPress={() => saveSide('front', 'Front')}
+                  busy={busy === 'front'}
+                  disabled={disabled}
+                />
+                <ShareOption
+                  icon="stats-chart-outline"
+                  title="Back"
+                  subtitle="Round stats, sized for a feed post"
+                  onPress={() => saveSide('back', 'Back')}
+                  busy={busy === 'back'}
+                  disabled={disabled}
+                />
+                <ShareOption
+                  icon="copy-outline"
+                  title="Both"
+                  subtitle="Two feed images for a swipe carousel"
+                  onPress={saveBoth}
+                  busy={busy === 'both'}
+                  disabled={disabled}
+                />
+              </>
+            )}
 
-            <TouchableOpacity onPress={handleClose} style={styles.cancelButton}>
-              <Text style={styles.cancelText}>Cancel</Text>
+            <TouchableOpacity onPress={choosingStory ? handleBack : handleClose} style={styles.cancelButton}>
+              <Text style={styles.cancelText}>{choosingStory ? 'All share options' : 'Cancel'}</Text>
             </TouchableOpacity>
           </View>
         </View>

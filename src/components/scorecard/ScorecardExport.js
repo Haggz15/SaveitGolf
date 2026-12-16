@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Children, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { PixelRatio, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import ViewShot from 'react-native-view-shot';
@@ -11,6 +11,10 @@ import ScorecardBack from './ScorecardBack';
 // and centered — in a story, clear of its own header and reply bar.
 const FEED = { width: 1080, height: 1350, maxWidth: 1032, maxHeight: 1302 };
 const STORY = { width: 1080, height: 1920, maxWidth: 930, maxHeight: 1480 };
+// Front over back in one story: the smallest the equal gaps above, between and
+// below the two cards can be. maxHeight is for both cards together.
+const STACK_GAP = 72;
+const STORY_STACK = { ...STORY, maxHeight: STORY.height - 3 * STACK_GAP };
 // The card is laid out at about a phone's card width and scaled from there, so
 // the image matches what's on screen.
 const CARD_WIDTH = 360;
@@ -52,30 +56,37 @@ async function captureWeb({ width, height }) {
   return blob && URL.createObjectURL(blob);
 }
 
-// Scales the card to fit, whatever height its content gives it. `onReady` fires
-// once it has been measured.
-function FittedCard({ maxWidth, maxHeight, onReady, children }) {
-  const [height, setHeight] = useState(0);
-  const measured = height > 0;
+// Scales the cards to fit, whatever height their content gives them, all by the
+// same amount so they come out equally wide. maxHeight is for all of them
+// together. `onReady` fires once they have been measured.
+function FittedCards({ maxWidth, maxHeight, onReady, children }) {
+  const cards = Children.toArray(children);
+  const [heights, setHeights] = useState({}); // by index
+  const measured = cards.every((_, i) => heights[i] > 0);
   useEffect(() => {
     if (measured) onReady();
   }, [measured]);
 
-  const scale = measured ? Math.min(maxWidth / CARD_WIDTH, maxHeight / height) : 1;
-  return (
-    <View style={measured && { width: CARD_WIDTH * scale, height: height * scale }}>
+  const totalHeight = cards.reduce((sum, _, i) => sum + (heights[i] ?? 0), 0);
+  const scale = measured ? Math.min(maxWidth / CARD_WIDTH, maxHeight / totalHeight) : 1;
+  return cards.map((card, i) => (
+    <View key={card.key} style={measured && { width: CARD_WIDTH * scale, height: heights[i] * scale }}>
       <View
         style={[styles.card, { transform: [{ scale }] }]}
-        onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+        onLayout={(e) => {
+          const { height } = e.nativeEvent.layout;
+          setHeights((prev) => ({ ...prev, [i]: height }));
+        }}
       >
-        {children}
+        {card}
       </View>
     </View>
-  );
+  ));
 }
 
-// Draws one side of the scorecard off-screen as a share image.
-// capture('front' | 'back', { story }) waits for the card to be ready
+// Draws the scorecard off-screen as a share image.
+// capture('front' | 'back', { story }) draws one side; capture('both') stacks
+// the front on top of the back in one story. Waits for the cards to be ready
 // and resolves with the image's uri: a temporary PNG, or a blob: URL on web.
 // One capture at a time — await each before starting the next.
 const ScorecardExport = forwardRef(function ScorecardExport(
@@ -103,13 +114,13 @@ const ScorecardExport = forwardRef(function ScorecardExport(
       return new Promise((resolve, reject) => {
         pendingRef.current = {
           id,
-          // The card's layout, plus the photo and the logo drawn over it.
-          waitingFor: side === 'front' && photoUri ? 3 : 1,
+          // The cards' layout, plus the photo and the logo drawn over it.
+          waitingFor: side !== 'back' && photoUri ? 3 : 1,
           resolve,
           reject,
           timer: setTimeout(() => finish(id, new Error('The image took too long to load.')), LOAD_TIMEOUT_MS),
         };
-        setJob({ id, side, size: story ? STORY : FEED });
+        setJob({ id, side, size: side === 'both' ? STORY_STACK : story ? STORY : FEED });
       });
     },
   }));
@@ -140,19 +151,19 @@ const ScorecardExport = forwardRef(function ScorecardExport(
     <View key={job.id} style={styles.offscreen} pointerEvents="none" aria-hidden>
       <ViewShot ref={viewShotRef} options={{ format: 'png', quality: 1, result: 'tmpfile', ...outputSize }}>
         <View nativeID={CANVAS_ID} collapsable={false} style={[styles.canvas, canvasSize]}>
-          {size === STORY && (
+          {size !== FEED && (
             <LinearGradient
               colors={['#2a4f88', BACKGROUND, colors.navy]}
               locations={[0, 0.45, 1]}
               style={StyleSheet.absoluteFill}
             />
           )}
-          <FittedCard
+          <FittedCards
             maxWidth={toPoints(size.maxWidth)}
             maxHeight={toPoints(size.maxHeight)}
             onReady={handlePartReady}
           >
-            {side === 'front' ? (
+            {side !== 'back' && (
               <ScorecardCard
                 scorecard={scorecard}
                 fullName={fullName}
@@ -165,15 +176,17 @@ const ScorecardExport = forwardRef(function ScorecardExport(
                 onPhotoError={() => finish(job.id, new Error('The photo could not be loaded.'))}
                 onLogoLoad={handlePartReady}
               />
-            ) : (
+            )}
+            {side !== 'front' && (
               <ScorecardBack
                 scorecard={scorecard}
                 fullName={fullName}
                 username={username}
-                minHeight={BACK_MIN_HEIGHT}
+                // Stacked, it's only as tall as it needs to be, so both cards can be bigger.
+                minHeight={side === 'both' ? undefined : BACK_MIN_HEIGHT}
               />
             )}
-          </FittedCard>
+          </FittedCards>
         </View>
       </ViewShot>
     </View>
@@ -195,7 +208,7 @@ const styles = StyleSheet.create({
   },
   canvas: {
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-evenly',
     overflow: 'hidden',
     backgroundColor: BACKGROUND,
   },
